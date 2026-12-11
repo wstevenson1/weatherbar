@@ -47,7 +47,7 @@ Let `lo`/`hi` = min/max feels-like in that window, `mid = (lo+hi)/2`.
 
 Modifiers: spread `hi-lo ≥ 20` → "dress in layers"; wind ≥ 20 mph and mid < 60 → "windbreaker/scarf"; `lo < 25` → add hat & gloves; `hi ≥ 85` → "sunscreen/hydrate" hint.
 Umbrella: max precip probability in window ≥ 40% → **Take an umbrella**; 20–39% → **Maybe — pack a compact one**; < 20% → **No umbrella**. Snow codes say "snow — hood/boots" instead of umbrella wording.
-Thresholds live in one `DressAdvisor` struct so they can become user-configurable later.
+All thresholds are user-editable in Settings (steppers shown in the chosen units, ordering enforced so bands cannot overlap, reset-to-defaults button) and persisted in UserDefaults.
 
 ## Architecture
 - Swift Package, macOS 14+, SwiftUI `MenuBarExtra(.window)`, `LSUIElement`.

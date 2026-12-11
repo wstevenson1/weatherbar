@@ -35,7 +35,7 @@ struct WeatherPane: View {
                     HeaderView(snap: s)
                     Rectangle().fill(Theme.mint).frame(height: 4)
                     VStack(alignment: .leading, spacing: 16) {
-                        DressCard(advice: s.advice(), units: s.units)
+                        DressCard(advice: s.advice(advisor: store.advisor), units: s.units)
                         HourlyStrip(snap: s)
                         DailyList(snap: s)
                         if let e = store.errorMessage {
@@ -179,7 +179,7 @@ struct DailyList: View {
                 }
                 .font(.system(size: 14, weight: .semibold).monospacedDigit())
                 .padding(.vertical, 7).padding(.horizontal, 10)
-                .background(i % 2 == 0 ? Color.white.opacity(0.05) : Color.clear)
+                .background(i % 2 == 0 ? Color.white.opacity(0.07) : Color.clear)
             }
         }
         .background(Theme.card.opacity(0.4), in: RoundedRectangle(cornerRadius: 12))
@@ -266,6 +266,7 @@ struct SettingsPane: View {
             }
             Toggle("Show temperature in menu bar", isOn: Binding(get: { store.showMenuBarTemp }, set: { store.showMenuBarTemp = $0 }))
             Toggle("Launch at login", isOn: Binding(get: { store.launchAtLogin }, set: { store.launchAtLogin = $0 }))
+            DressThresholdsSection()
             Section("Saved locations") {
                 ForEach(store.locations) { loc in
                     HStack {
@@ -300,8 +301,8 @@ func hourLabel(_ d: Date, _ tz: TimeZone) -> String {
 // MARK: - Theme
 
 enum Theme {
-    static let bg = Color(red: 0.13, green: 0.13, blue: 0.15)
-    static let card = Color.white.opacity(0.09)
+    static let bg = Color(red: 0.22, green: 0.23, blue: 0.28)
+    static let card = Color.white.opacity(0.12)
     static let mint = Color(red: 0.45, green: 0.95, blue: 0.75)
     static let secondary = Color.white.opacity(0.72)
     static let rain = Color(red: 0.40, green: 0.78, blue: 1.0)
@@ -310,10 +311,10 @@ enum Theme {
 
     static func sky(_ c: WeatherCondition, isDay: Bool) -> [Color] {
         func rgb(_ r: Double, _ g: Double, _ b: Double) -> Color { Color(red: r/255, green: g/255, blue: b/255) }
-        if c.isSnow { return isDay ? [rgb(120,150,185), rgb(190,210,230)] : [rgb(50,60,95), rgb(100,115,150)] }
-        if c.isRain || c.code >= 95 { return isDay ? [rgb(70,90,120), rgb(125,145,165)] : [rgb(30,38,66), rgb(70,82,110)] }
-        if c.code == 3 || c.code == 45 || c.code == 48 { return isDay ? [rgb(95,115,140), rgb(155,170,185)] : [rgb(38,42,75), rgb(85,90,125)] }
-        return isDay ? [rgb(35,120,215), rgb(120,195,245)] : [rgb(30,20,80), rgb(75,50,140)]
+        if c.isSnow { return isDay ? [rgb(120,150,185), rgb(190,210,230)] : [rgb(75,88,125), rgb(130,145,180)] }
+        if c.isRain || c.code >= 95 { return isDay ? [rgb(70,90,120), rgb(125,145,165)] : [rgb(52,62,95), rgb(100,115,145)] }
+        if c.code == 3 || c.code == 45 || c.code == 48 { return isDay ? [rgb(95,115,140), rgb(155,170,185)] : [rgb(62,68,105), rgb(115,122,158)] }
+        return isDay ? [rgb(35,120,215), rgb(120,195,245)] : [rgb(55,42,120), rgb(115,85,185)]
     }
 
     /// Color a temperature by how warm it is (input is converted to °F).
@@ -342,5 +343,74 @@ enum Theme {
 
     static func precip(_ p: Double) -> Color {
         p >= 40 ? Color(red: 0.35, green: 0.70, blue: 1.0) : (p >= 20 ? rain : Color.white.opacity(0.5))
+    }
+}
+
+
+// MARK: - Dress threshold editor
+
+struct DressThresholdsSection: View {
+    @EnvironmentObject var store: WeatherStore
+
+    private var imperial: Bool { store.units == .imperial }
+    private var tUnit: String { store.units.tempUnit }
+
+    // Stored values are °F / mph; the UI shows the user's units.
+    private func shownTemp(_ f: Double) -> Double { imperial ? f : ((f - 32) * 5 / 9).rounded() }
+    private func storedTemp(_ v: Double) -> Double { imperial ? v : v * 9 / 5 + 32 }
+    private func shownDelta(_ f: Double) -> Double { imperial ? f : (f * 5 / 9).rounded() }
+    private func storedDelta(_ v: Double) -> Double { imperial ? v : v * 9 / 5 }
+    private func shownWind(_ m: Double) -> Double { imperial ? m : (m * 1.609344).rounded() }
+    private func storedWind(_ v: Double) -> Double { imperial ? v : v / 1.609344 }
+
+    private func tempRow(_ title: String, _ kp: WritableKeyPath<DressAdvisor, Double>,
+                         lower: Double, upper: Double) -> some View {
+        let b = Binding<Double>(get: { shownTemp(store.advisor[keyPath: kp]) },
+                                set: { store.advisor[keyPath: kp] = storedTemp($0) })
+        return Stepper(value: b, in: shownTemp(lower)...shownTemp(upper), step: 1) {
+            HStack { Text(title); Spacer(); Text("\(Int(b.wrappedValue))\(tUnit)").monospacedDigit().foregroundStyle(.secondary) }
+        }
+    }
+
+    private func pctRow(_ title: String, _ kp: WritableKeyPath<DressAdvisor, Double>,
+                        lower: Double, upper: Double) -> some View {
+        let b = Binding<Double>(get: { store.advisor[keyPath: kp] }, set: { store.advisor[keyPath: kp] = $0 })
+        return Stepper(value: b, in: lower...upper, step: 5) {
+            HStack { Text(title); Spacer(); Text("\(Int(b.wrappedValue))%").monospacedDigit().foregroundStyle(.secondary) }
+        }
+    }
+
+    var body: some View {
+        let a = store.advisor
+        Section("Feels-like bands (wear…)") {
+            tempRow("T-shirt at or above", \.tshirtMin, lower: a.lightLayerMin + 1, upper: 120)
+            tempRow("Light layer at or above", \.lightLayerMin, lower: a.lightJacketMin + 1, upper: a.tshirtMin - 1)
+            tempRow("Light jacket at or above", \.lightJacketMin, lower: a.heavyJacketMin + 1, upper: a.lightLayerMin - 1)
+            tempRow("Heavy jacket at or above", \.heavyJacketMin, lower: -40, upper: a.lightJacketMin - 1)
+            Text("Below the heavy-jacket line you'll be told to wear a winter coat.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        Section("Extras") {
+            tempRow("Hat & gloves below", \.hatGlovesBelow, lower: -40, upper: 60)
+            tempRow("Sunscreen & water at or above", \.hotF, lower: 70, upper: 120)
+            let spread = Binding<Double>(get: { shownDelta(store.advisor.layersSpread) },
+                                         set: { store.advisor.layersSpread = storedDelta($0) })
+            Stepper(value: spread, in: shownDelta(5)...shownDelta(60), step: 1) {
+                HStack { Text("“Layers” when day swings"); Spacer()
+                    Text("\(Int(spread.wrappedValue))\(tUnit)").monospacedDigit().foregroundStyle(.secondary) }
+            }
+            let wind = Binding<Double>(get: { shownWind(store.advisor.windyMph) },
+                                       set: { store.advisor.windyMph = storedWind($0) })
+            Stepper(value: wind, in: shownWind(5)...shownWind(60), step: 1) {
+                HStack { Text("Windy at or above"); Spacer()
+                    Text("\(Int(wind.wrappedValue)) \(store.units.speedUnit)").monospacedDigit().foregroundStyle(.secondary) }
+            }
+        }
+        Section("Umbrella") {
+            pctRow("Take one at or above", \.umbrellaYes, lower: a.umbrellaMaybe + 5, upper: 100)
+            pctRow("Maybe at or above", \.umbrellaMaybe, lower: 0, upper: a.umbrellaYes - 5)
+        }
+        Button("Reset dress settings to defaults") { store.advisor = DressAdvisor() }
+            .disabled(store.advisor == DressAdvisor())
     }
 }

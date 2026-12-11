@@ -33,6 +33,20 @@ final class DressAdvisorTests: XCTestCase {
     }
 }
 
+final class AdvisorConfigTests: XCTestCase {
+    func testCodableRoundTrip() throws {
+        var a = DressAdvisor(); a.tshirtMin = 70; a.umbrellaYes = 55
+        let b = try JSONDecoder().decode(DressAdvisor.self, from: JSONEncoder().encode(a))
+        XCTAssertEqual(a, b)
+    }
+    func testCustomThresholdsChangeAdvice() {
+        var a = DressAdvisor(); a.lightJacketMin = 55; a.umbrellaYes = 60
+        XCTAssertEqual(a.advise(lowF: 50, highF: 54, rainChance: 50, windMph: 0).level, .heavyJacket)
+        XCTAssertEqual(a.advise(lowF: 50, highF: 54, rainChance: 50, windMph: 0).umbrella, .maybe)
+        XCTAssertEqual(DressAdvisor().advise(lowF: 50, highF: 54, rainChance: 50, windMph: 0).level, .lightJacket)
+    }
+}
+
 final class ParsingTests: XCTestCase {
     func testClassify() {
         XCTAssertEqual(LocationQuery.classify("63043"), .zip("63043"))

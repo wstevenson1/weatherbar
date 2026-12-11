@@ -11,6 +11,8 @@ final class WeatherStore: ObservableObject {
     @Published var isLoading = false
     @Published var errorMessage: String?
 
+    @Published var advisor = DressAdvisor() { didSet { persistAdvisor() } }
+
     @Published var searchResults: [Location] = []
     @Published var searchError: String?
     @Published var isSearching = false
@@ -31,6 +33,8 @@ final class WeatherStore: ObservableObject {
         if let d = UserDefaults.standard.data(forKey: "locations"),
            let l = try? JSONDecoder().decode([Location].self, from: d) { locations = l }
         selectedID = UserDefaults.standard.string(forKey: "selectedID")
+        if let d = UserDefaults.standard.data(forKey: "dressAdvisor"),
+           let a = try? JSONDecoder().decode(DressAdvisor.self, from: d) { advisor = a }
         if locations.isEmpty {
             // St. Louis default until the user adds their own.
             let d = Location(name: "St. Louis", region: "Missouri", latitude: 38.627, longitude: -90.1994)
@@ -47,6 +51,10 @@ final class WeatherStore: ObservableObject {
     private func persist() {
         if let d = try? JSONEncoder().encode(locations) { UserDefaults.standard.set(d, forKey: "locations") }
         UserDefaults.standard.set(selectedID, forKey: "selectedID")
+    }
+
+    private func persistAdvisor() {
+        if let d = try? JSONEncoder().encode(advisor) { UserDefaults.standard.set(d, forKey: "dressAdvisor") }
     }
 
     private func scheduleTimer() {

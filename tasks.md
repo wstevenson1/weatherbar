@@ -28,3 +28,7 @@ Legend: [ ] todo, [x] done. Milestone refs in MILESTONES.md.
 - [x] T15 bundle.sh producing WeatherBar.app (LSUIElement)
 - [x] T16 Live smoke test against Open-Meteo (automated, passing); app launched, menu bar item shows live temp. Popover layout not yet visually verified
 - [x] T17 README, commit
+
+## M6 — Polish (done)
+- [x] T18 Dark, color-coded popover; slightly lighter palette
+- [x] T19 Editable dress thresholds in Settings (+ Codable/persistence tests)

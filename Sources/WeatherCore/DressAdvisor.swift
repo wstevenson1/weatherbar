@@ -44,7 +44,7 @@ public struct DressAdvice: Sendable, Equatable {
 }
 
 /// All thresholds are in °F / mph / percent so they can later be made user-configurable.
-public struct DressAdvisor: Sendable {
+public struct DressAdvisor: Sendable, Codable, Equatable {
     public var tshirtMin = 75.0
     public var lightLayerMin = 62.0
     public var lightJacketMin = 48.0
