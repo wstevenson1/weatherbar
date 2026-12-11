@@ -81,3 +81,6 @@ Opt-in. Reads the National Hurricane Center active-storms feed (Atlantic + East/
 
 ## Flood alerts
 Opt-in. Notifies once for each NWS flood or flash flood watch, warning or emergency (including coastal/lakeshore flood) at the selected US location, with safety advice ("turn around, don't drown"). Advisories and statements appear in the popover banner only. Uses the same 5-minute alert polling as tornado alerts.
+
+## Winter storm alerts
+Opt-in. Notifies once for each NWS winter storm, blizzard, ice storm, heavy/lake-effect snow, snow squall, wind chill or extreme cold watch or warning at the selected US location, with advice matched to the type. Advisories (e.g. Winter Weather Advisory) show in the popover banner only. Same 5-minute alert polling as the other US alerts.

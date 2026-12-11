@@ -369,3 +369,26 @@ final class FloodAlertTests: XCTestCase {
         XCTAssertTrue(a("Flood Warning").floodAdvice.contains("imminent"))
     }
 }
+
+
+final class WinterAlertTests: XCTestCase {
+    func a(_ e: String) -> SevereAlert { SevereAlert(id: "x", event: e, headline: "h", severity: .moderate, expires: nil) }
+    func testNotifiable() {
+        for e in ["Winter Storm Warning", "Winter Storm Watch", "Blizzard Warning", "Ice Storm Warning",
+                  "Extreme Cold Warning", "Wind Chill Warning", "Lake Effect Snow Warning", "Snow Squall Warning"] {
+            XCTAssertTrue(a(e).isWinterNotifiable, e)
+        }
+        for e in ["Winter Weather Advisory", "Wind Chill Advisory", "Freezing Rain Advisory",
+                  "Flood Warning", "Tornado Warning", "Heat Advisory"] {
+            XCTAssertFalse(a(e).isWinterNotifiable, e)
+        }
+    }
+    func testAdvice() {
+        XCTAssertTrue(a("Blizzard Warning").winterAdvice.contains("Avoid travel"))
+        XCTAssertTrue(a("Ice Storm Warning").winterAdvice.contains("icy"))
+        XCTAssertTrue(a("Extreme Cold Warning").winterAdvice.contains("exposed skin"))
+        XCTAssertTrue(a("Winter Storm Watch").winterAdvice.contains("possible"))
+        XCTAssertTrue(a("Blizzard Watch").winterAdvice.contains("possible"))   // a watch is never worded as "now"
+        XCTAssertTrue(a("Winter Storm Warning").winterAdvice.contains("Heavy snow"))
+    }
+}

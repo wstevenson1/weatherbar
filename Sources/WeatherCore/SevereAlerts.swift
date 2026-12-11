@@ -39,6 +39,28 @@ public struct SevereAlert: Sendable, Equatable, Identifiable {
         return "Flooding is occurring or imminent. Avoid flooded roads and low-lying areas."
     }
 
+    public var isWinter: Bool {
+        ["winter storm", "blizzard", "ice storm", "snow", "wind chill", "extreme cold",
+         "freezing rain", "winter weather", "sleet"].contains { event.localizedCaseInsensitiveContains($0) }
+    }
+    /// Watches and warnings notify; advisories/statements are banner-only.
+    public var isWinterNotifiable: Bool {
+        isWinter && ["warning", "watch"].contains { event.localizedCaseInsensitiveContains($0) }
+    }
+
+    public var winterAdvice: String {
+        func has(_ t: String) -> Bool { event.localizedCaseInsensitiveContains(t) }
+        if has("watch") { return "Winter storm conditions are possible. Prepare now: fuel up, stock supplies, charge devices." }
+        if has("blizzard") { return "Avoid travel. If you must go, carry blankets, food, water and a full tank." }
+        if has("ice storm") || has("freezing rain") {
+            return "Roads and walkways will be dangerously icy and power outages are possible. Stay off the roads and charge devices."
+        }
+        if has("wind chill") || has("extreme cold") {
+            return "Limit time outdoors, cover exposed skin, and check on neighbors and pets."
+        }
+        return "Heavy snow or ice expected. Avoid unnecessary travel and keep emergency supplies handy."
+    }
+
     /// Notification wording for tornado alerts.
     public var tornadoAdvice: String {
         if isTornadoWarning { return "Take shelter now — go to the lowest floor, an interior room away from windows." }

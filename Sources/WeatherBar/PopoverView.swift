@@ -305,6 +305,7 @@ struct SettingsPane: View {
             }
             Toggle("Tornado alerts (watches & warnings, US only)", isOn: Binding(get: { store.tornadoAlerts }, set: { store.tornadoAlerts = $0 }))
             Toggle("Flood alerts (watches & warnings, US only)", isOn: Binding(get: { store.floodAlerts }, set: { store.floodAlerts = $0 }))
+            Toggle("Winter storm alerts (watches & warnings, US only)", isOn: Binding(get: { store.winterAlerts }, set: { store.winterAlerts = $0 }))
             Toggle("Hurricane tracker (notify when a storm is near)", isOn: Binding(get: { store.hurricaneAlerts }, set: { store.hurricaneAlerts = $0 }))
             if store.hurricaneAlerts {
                 let imperial = store.units == .imperial
