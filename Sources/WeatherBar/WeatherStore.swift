@@ -84,6 +84,26 @@ final class WeatherStore: ObservableObject {
     @AppStorage("rainSoonAlerts") var rainSoonAlerts = false {
         didSet { objectWillChange.send(); if rainSoonAlerts { requestNotificationAccess() }; scheduleAlertPolling() }
     }
+    @AppStorage("fireWeatherAlerts") var fireWeatherAlerts = false {
+        didSet { objectWillChange.send(); if fireWeatherAlerts { requestNotificationAccess() }; scheduleAlertPolling() }
+    }
+    @AppStorage("highWindAlerts") var highWindAlerts = false {
+        didSet { objectWillChange.send(); if highWindAlerts { requestNotificationAccess() }; scheduleAlertPolling() }
+    }
+    @AppStorage("coastalAlerts") var coastalAlerts = false {
+        didSet { objectWillChange.send(); if coastalAlerts { requestNotificationAccess() }; scheduleAlertPolling() }
+    }
+    @AppStorage("fogAlerts") var fogAlerts = false {
+        didSet { objectWillChange.send(); if fogAlerts { requestNotificationAccess() }; scheduleAlertPolling() }
+    }
+    /// Forecast-based thunderstorm/lightning risk (not real-time strike detection).
+    @AppStorage("lightningAlerts") var lightningAlerts = false {
+        didSet { objectWillChange.send(); if lightningAlerts { requestNotificationAccess() }; scheduleAlertPolling() }
+    }
+    /// Also run the alerts for every saved location, not just the one shown.
+    @AppStorage("monitorAllLocations") var monitorAllLocations = false {
+        didSet { objectWillChange.send(); scheduleAlertPolling(); Task { await monitorOthers() } }
+    }
     @AppStorage("hurricaneAlerts") var hurricaneAlerts = false { didSet { objectWillChange.send(); if hurricaneAlerts { requestNotificationAccess() } } }
     /// Notify/show storms within this many miles (shown in the user's units in Settings).
     @AppStorage("hurricaneRadiusMiles") var hurricaneRadiusMiles = 500.0 { didSet { objectWillChange.send(); Task { await refreshStorms() } } }
@@ -145,21 +165,42 @@ final class WeatherStore: ObservableObject {
         do {
             let s = try await client.fetch(loc, units: units)
             // Ignore if the user switched location mid-flight.
-            guard loc.id == selected?.id else { return }
+            guard isSelected(loc) else { return }
             snapshot = s; errorMessage = nil
-            maybeNotifyRain(s, location: loc)
-            maybeNotifyWind(s, location: loc)
+            await runChecks(s, loc)
+            // Summaries describe the location you're looking at.
             scheduleMorningSummary()
             scheduleWeeklySummary()
             scheduleTomorrowPreview()
-            maybeNotifyUV(s, location: loc)
-            maybeNotifyFreeze(s, location: loc)
-            await refreshAlerts(for: loc)
-            await refreshStorms()
-            await refreshAirQuality(for: loc)
         } catch {
             errorMessage = (error as? URLError)?.code == .notConnectedToInternet
                 ? "Offline" : error.localizedDescription
+        }
+        await monitorOthers()
+    }
+
+    /// Runs every notification check for one location using its fresh forecast.
+    private func runChecks(_ s: WeatherSnapshot, _ loc: Location) async {
+        zoneCache[loc.id] = s.timeZone
+        maybeNotifyRain(s, location: loc)
+        maybeNotifyWind(s, location: loc)
+        maybeNotifyUV(s, location: loc)
+        maybeNotifyFreeze(s, location: loc)
+        await refreshAlerts(for: loc)
+        await refreshStorms(for: loc)
+        await refreshAirQuality(for: loc)
+    }
+
+    private var anyNotificationsEnabled: Bool {
+        rainAlerts || windAlerts || uvAlerts || freezeAlerts || airQualityAlerts || hurricaneAlerts
+            || nwsAlertsEnabled || nowcastAlertsEnabled
+    }
+
+    /// With "all saved locations" on, run the same checks for every other saved city.
+    func monitorOthers() async {
+        guard monitorAllLocations, anyNotificationsEnabled else { return }
+        for loc in locations where !isSelected(loc) {
+            if let s = try? await client.fetch(loc, units: units) { await runChecks(s, loc) }
         }
     }
 
@@ -178,7 +219,7 @@ final class WeatherStore: ObservableObject {
     /// One heads-up per evening when tonight's low is at or below the chosen threshold.
     private func maybeNotifyFreeze(_ s: WeatherSnapshot, location: Location) {
         guard freezeAlerts, let alert = s.freezeAlert(thresholdF: Double(freezeThresholdF)), !isQuiet() else { return }
-        let key = "lastFreezeAlertDay", today = s.dayKey()
+        let key = key("lastFreezeAlertDay", location), today = s.dayKey()
         guard UserDefaults.standard.string(forKey: key) != today else { return }
         UserDefaults.standard.set(today, forKey: key)
         let content = UNMutableNotificationContent()
@@ -186,7 +227,7 @@ final class WeatherStore: ObservableObject {
         content.body = alert.body(timeZone: s.timeZone)
         content.sound = .default
         UNUserNotificationCenter.current().add(
-            UNNotificationRequest(identifier: "freeze-alert", content: content, trigger: nil))
+            UNNotificationRequest(identifier: "freeze-alert:\(location.id)", content: content, trigger: nil))
     }
 
     // MARK: Rain alerts
@@ -195,15 +236,42 @@ final class WeatherStore: ObservableObject {
 
     private func requestNotificationAccess() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { [weak self] granted, _ in
-            if !granted { Task { @MainActor in self?.rainAlerts = false; self?.severeAlerts = false; self?.windAlerts = false; self?.morningSummary = false; self?.weeklySummary = false; self?.tomorrowPreview = false; self?.tornadoAlerts = false; self?.floodAlerts = false; self?.winterAlerts = false; self?.heatAlerts = false; self?.airQualityAlerts = false; self?.uvAlerts = false; self?.freezeAlerts = false; self?.rainSoonAlerts = false; self?.hurricaneAlerts = false } }
+            if !granted { Task { @MainActor in self?.disableAllNotifications() } }
         }
+    }
+
+    /// Used when macOS notification permission is denied.
+    private func disableAllNotifications() {
+        rainAlerts = false; severeAlerts = false; windAlerts = false; morningSummary = false; weeklySummary = false
+        tomorrowPreview = false; tornadoAlerts = false; floodAlerts = false; winterAlerts = false; heatAlerts = false
+        airQualityAlerts = false; uvAlerts = false; freezeAlerts = false; rainSoonAlerts = false; hurricaneAlerts = false
+        fireWeatherAlerts = false; highWindAlerts = false; coastalAlerts = false; fogAlerts = false; lightningAlerts = false
+    }
+
+    private func isSelected(_ loc: Location) -> Bool { loc.id == selected?.id }
+    /// Dedup state is kept per location so alerts for several cities don't suppress each other.
+    private func key(_ base: String, _ loc: Location) -> String { "\(base):\(loc.id)" }
+    private var zoneCache: [String: TimeZone] = [:]
+    private func zone(_ loc: Location) -> TimeZone { zoneCache[loc.id] ?? snapshot?.timeZone ?? .current }
+
+    private var enabledCategories: Set<AlertCategory> {
+        var set = Set<AlertCategory>()
+        if tornadoAlerts { set.insert(.tornado) }
+        if floodAlerts { set.insert(.flood) }
+        if winterAlerts { set.insert(.winter) }
+        if heatAlerts { set.insert(.heat) }
+        if fireWeatherAlerts { set.insert(.fire) }
+        if highWindAlerts { set.insert(.wind) }
+        if coastalAlerts { set.insert(.coastal) }
+        if fogAlerts { set.insert(.fog) }
+        return set
     }
 
     private func maybeNotifyRain(_ s: WeatherSnapshot, location: Location) {
         guard rainAlerts,
               let alert = s.rainAlert(threshold: advisor.umbrellaYes) else { return }
         guard !isQuiet() else { return }
-        let key = "lastRainAlert"
+        let key = key("lastRainAlert", location)
         if let last = UserDefaults.standard.object(forKey: key) as? Date,
            Date().timeIntervalSince(last) < Self.renotifyInterval { return }
         UserDefaults.standard.set(Date(), forKey: key)
@@ -212,13 +280,13 @@ final class WeatherStore: ObservableObject {
         content.body = alert.body(timeZone: s.timeZone)
         content.sound = .default
         UNUserNotificationCenter.current().add(
-            UNNotificationRequest(identifier: "rain-alert", content: content, trigger: nil))
+            UNNotificationRequest(identifier: "rain-alert:\(location.id)", content: content, trigger: nil))
     }
 
     private func maybeNotifyWind(_ s: WeatherSnapshot, location: Location) {
         guard windAlerts, let alert = s.windAlert(thresholdMph: windAlertMph) else { return }
         guard !isQuiet() else { return }
-        let key = "lastWindAlert"
+        let key = key("lastWindAlert", location)
         if let last = UserDefaults.standard.object(forKey: key) as? Date,
            Date().timeIntervalSince(last) < Self.renotifyInterval { return }
         UserDefaults.standard.set(Date(), forKey: key)
@@ -227,7 +295,7 @@ final class WeatherStore: ObservableObject {
         content.body = alert.body(timeZone: s.timeZone)
         content.sound = .default
         UNUserNotificationCenter.current().add(
-            UNNotificationRequest(identifier: "wind-alert", content: content, trigger: nil))
+            UNNotificationRequest(identifier: "wind-alert:\(location.id)", content: content, trigger: nil))
     }
 
     // MARK: Morning summary
@@ -328,73 +396,82 @@ final class WeatherStore: ObservableObject {
 
     private func refreshAlerts(for loc: Location) async {
         // Failures keep the previous alerts; the forecast itself already succeeded.
-        guard let fetched = try? await alertClient.fetch(for: loc), loc.id == selected?.id else { return }
-        alerts = fetched
-        guard severeAlerts || tornadoAlerts || floodAlerts || winterAlerts || heatAlerts else { return }
-        let key = "notifiedAlertIDs"
-        let seen = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
+        guard let fetched = try? await alertClient.fetch(for: loc) else { return }
+        if isSelected(loc) { alerts = fetched }
+        guard nwsAlertsEnabled else { return }
+        let storeKey = key("notifiedAlertIDs", loc)
+        let seen = Set(UserDefaults.standard.stringArray(forKey: storeKey) ?? [])
+        let categories = enabledCategories
         var heldBack = Set<String>()
         for a in fetched where !seen.contains(a.id) {
-            let content = UNMutableNotificationContent()
-            if tornadoAlerts && a.isTornado {
-                content.title = "🌪️ \(a.event) — \(loc.name)"
-                content.body = "\(a.headline)\n\(a.tornadoAdvice)"
-            } else if floodAlerts && a.isFloodNotifiable {
-                content.title = "🌊 \(a.event) — \(loc.name)"
-                content.body = "\(a.headline)\n\(a.floodAdvice)"
-            } else if winterAlerts && a.isWinterNotifiable {
-                content.title = "❄️ \(a.event) — \(loc.name)"
-                content.body = "\(a.headline)\n\(a.winterAdvice)"
-            } else if heatAlerts && a.isHeatNotifiable {
-                content.title = "🥵 \(a.event) — \(loc.name)"
-                content.body = "\(a.headline)\n\(a.heatAdvice)"
-            } else if severeAlerts && a.severity >= .severe && !(a.isTornado && tornadoAlerts) && !(a.isHeatNotifiable && heatAlerts)
-                        && !(a.isFloodNotifiable && floodAlerts) && !(a.isWinterNotifiable && winterAlerts) {
-                content.title = "⚠️ \(a.event) — \(loc.name)"
-                content.body = a.headline
-            } else { continue }
+            guard let route = a.route(enabled: categories, severeEnabled: severeAlerts) else { continue }
             if isQuiet(urgent: a.isLifeThreatening) { heldBack.insert(a.id); continue }
+            let content = UNMutableNotificationContent()
+            content.title = "\(route.emoji) \(a.event) — \(loc.name)"
+            content.body = route.body
             content.sound = .default
             try? await UNUserNotificationCenter.current().add(
-                UNNotificationRequest(identifier: a.id, content: content, trigger: nil))
+                UNNotificationRequest(identifier: "\(a.id):\(loc.id)", content: content, trigger: nil))
         }
         // Remember only currently active alerts so expired ones are forgotten.
-        UserDefaults.standard.set(fetched.map(\.id).filter { !heldBack.contains($0) }, forKey: key)
+        UserDefaults.standard.set(fetched.map(\.id).filter { !heldBack.contains($0) }, forKey: storeKey)
     }
 
     // MARK: Alert polling (tornado warnings are short-lived, so poll faster than the forecast)
 
-    private var nwsAlertsEnabled: Bool { severeAlerts || tornadoAlerts || floodAlerts || winterAlerts || heatAlerts }
+    private var nwsAlertsEnabled: Bool {
+        severeAlerts || tornadoAlerts || floodAlerts || winterAlerts || heatAlerts
+            || fireWeatherAlerts || highWindAlerts || coastalAlerts || fogAlerts
+    }
+    private var nowcastAlertsEnabled: Bool { rainSoonAlerts || lightningAlerts }
 
-    // MARK: 15-minute rain alert
+    // MARK: 15-minute rain alert and thunderstorm (lightning-risk) alert
 
     private static let rainSoonInterval: TimeInterval = 90 * 60
+    private static let lightningInterval: TimeInterval = 2 * 3600
 
-    /// Notifies when rain is about to start (dry now, wet within ~30 min). At most once per 90 minutes.
-    private func checkRainSoon(for loc: Location) async {
-        guard rainSoonAlerts, !isQuiet(),
-              let nowcast = try? await nowcastClient.fetch(for: loc), loc.id == selected?.id,
-              let alert = nowcast.alert() else { return }
-        let key = "lastRainSoonAlert"
-        if let last = UserDefaults.standard.object(forKey: key) as? Date,
-           Date().timeIntervalSince(last) < Self.rainSoonInterval { return }
-        UserDefaults.standard.set(Date(), forKey: key)
-        let content = UNMutableNotificationContent()
-        content.title = "\(alert.isSnow ? "🌨️" : "🌧️") \(alert.title) — \(loc.name)"
-        content.body = alert.body
-        content.sound = .default
-        try? await UNUserNotificationCenter.current().add(
-            UNNotificationRequest(identifier: "rain-soon", content: content, trigger: nil))
+    /// One 15-minute-data fetch drives both: "rain starting soon" and "thunderstorms nearby".
+    private func checkNowcast(for loc: Location) async {
+        guard nowcastAlertsEnabled, !isQuiet(),
+              let nowcast = try? await nowcastClient.fetch(for: loc) else { return }
+
+        if rainSoonAlerts, let alert = nowcast.alert() {
+            let k = key("lastRainSoonAlert", loc)
+            if (UserDefaults.standard.object(forKey: k) as? Date).map({ Date().timeIntervalSince($0) >= Self.rainSoonInterval }) ?? true {
+                UserDefaults.standard.set(Date(), forKey: k)
+                let content = UNMutableNotificationContent()
+                content.title = "\(alert.isSnow ? "🌨️" : "🌧️") \(alert.title) — \(loc.name)"
+                content.body = alert.body
+                content.sound = .default
+                try? await UNUserNotificationCenter.current().add(
+                    UNNotificationRequest(identifier: "rain-soon:\(loc.id)", content: content, trigger: nil))
+            }
+        }
+        if lightningAlerts, let t = nowcast.thunderAlert() {
+            let k = key("lastLightningAlert", loc)
+            if (UserDefaults.standard.object(forKey: k) as? Date).map({ Date().timeIntervalSince($0) >= Self.lightningInterval }) ?? true {
+                UserDefaults.standard.set(Date(), forKey: k)
+                let content = UNMutableNotificationContent()
+                content.title = "⛈️ Thunderstorms nearby — \(loc.name)"
+                content.body = t.body
+                content.sound = .default
+                try? await UNUserNotificationCenter.current().add(
+                    UNNotificationRequest(identifier: "lightning:\(loc.id)", content: content, trigger: nil))
+            }
+        }
     }
 
     private func scheduleAlertPolling() {
         alertTimer?.invalidate(); alertTimer = nil
-        guard nwsAlertsEnabled || rainSoonAlerts else { return }
+        guard nwsAlertsEnabled || nowcastAlertsEnabled else { return }
         alertTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
             Task { @MainActor in
-                guard let self, let loc = self.selected else { return }
-                if self.nwsAlertsEnabled { await self.refreshAlerts(for: loc) }
-                if self.rainSoonAlerts { await self.checkRainSoon(for: loc) }
+                guard let self else { return }
+                let targets = self.monitorAllLocations ? self.locations : (self.selected.map { [$0] } ?? [])
+                for loc in targets {
+                    if self.nwsAlertsEnabled { await self.refreshAlerts(for: loc) }
+                    if self.nowcastAlertsEnabled { await self.checkNowcast(for: loc) }
+                }
             }
         }
     }
@@ -405,7 +482,7 @@ final class WeatherStore: ObservableObject {
     private func maybeNotifyUV(_ s: WeatherSnapshot, location: Location) {
         guard uvAlerts, let alert = s.uvAlert(threshold: Double(uvThreshold)) else { return }
         guard !isQuiet() else { return }
-        let key = "lastUVAlertDay"
+        let key = key("lastUVAlertDay", location)
         let today = s.dayKey()
         guard UserDefaults.standard.string(forKey: key) != today else { return }
         UserDefaults.standard.set(today, forKey: key)
@@ -414,23 +491,23 @@ final class WeatherStore: ObservableObject {
         content.body = alert.body(timeZone: s.timeZone)
         content.sound = .default
         UNUserNotificationCenter.current().add(
-            UNNotificationRequest(identifier: "uv-alert", content: content, trigger: nil))
+            UNNotificationRequest(identifier: "uv-alert:\(location.id)", content: content, trigger: nil))
     }
 
     // MARK: Air quality / wildfire smoke
 
     private func refreshAirQuality(for loc: Location) async {
-        guard let aq = try? await airClient.fetch(for: loc), loc.id == selected?.id else { return }
-        airQuality = aq
+        guard let aq = try? await airClient.fetch(for: loc) else { return }
+        if isSelected(loc) { airQuality = aq }
         guard airQualityAlerts,
               let alert = aq.alert(threshold: Double(airQualityThreshold)) else {
             // Air cleared: forget the last alert level so the next episode notifies again.
-            if airQualityAlerts { UserDefaults.standard.removeObject(forKey: "lastAirAlertLevel") }
+            if airQualityAlerts { UserDefaults.standard.removeObject(forKey: key("lastAirAlertLevel", loc)) }
             return
         }
         // Notify on a new episode, or when the category worsens within one; otherwise stay quiet.
         guard !isQuiet() else { return }
-        let levelKey = "lastAirAlertLevel", dateKey = "lastAirAlertDate"
+        let levelKey = key("lastAirAlertLevel", loc), dateKey = key("lastAirAlertDate", loc)
         let level = alert.reading.category.rawValue
         let prevLevel = UserDefaults.standard.object(forKey: levelKey) as? Int
         let prevDate = UserDefaults.standard.object(forKey: dateKey) as? Date
@@ -441,30 +518,30 @@ final class WeatherStore: ObservableObject {
 
         let content = UNMutableNotificationContent()
         content.title = "\(alert.title) in \(loc.name)"
-        content.body = alert.body(timeZone: snapshot?.timeZone ?? .current)
+        content.body = alert.body(timeZone: zone(loc))
         content.sound = .default
         try? await UNUserNotificationCenter.current().add(
-            UNNotificationRequest(identifier: "air-quality", content: content, trigger: nil))
+            UNNotificationRequest(identifier: "air-quality:\(loc.id)", content: content, trigger: nil))
     }
 
     // MARK: Hurricane tracker (NHC)
 
-    func refreshStorms() async {
-        guard let loc = selected, let all = try? await hurricaneClient.fetch() else { return }
+    func refreshStorms(for location: Location? = nil) async {
+        guard let loc = location ?? selected, let all = try? await hurricaneClient.fetch() else { return }
         let near = HurricaneClient.nearby(all, to: loc, radiusMiles: hurricaneRadiusMiles)
-        storms = near
+        if isSelected(loc) { storms = near }
         guard hurricaneAlerts, !isQuiet() else { return }
-        let key = "notifiedStormStages"
-        let seen = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
+        let storeKey = key("notifiedStormStages", loc)
+        let seen = Set(UserDefaults.standard.stringArray(forKey: storeKey) ?? [])
         for n in near where !seen.contains(n.storm.stageKey) {
             let content = UNMutableNotificationContent()
             content.title = "🌀 \(n.storm.title)"
             content.body = n.summary(locationName: loc.name, units: units)
             content.sound = .default
             try? await UNUserNotificationCenter.current().add(
-                UNNotificationRequest(identifier: "storm-\(n.storm.stageKey)", content: content, trigger: nil))
+                UNNotificationRequest(identifier: "storm-\(n.storm.stageKey):\(loc.id)", content: content, trigger: nil))
         }
-        UserDefaults.standard.set(near.map(\.storm.stageKey), forKey: key)
+        UserDefaults.standard.set(near.map(\.storm.stageKey), forKey: storeKey)
     }
 
     func select(_ loc: Location) {

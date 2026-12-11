@@ -696,3 +696,104 @@ final class RainNowcastTests: XCTestCase {
         XCTAssertFalse(n.slots.isEmpty)
     }
 }
+
+final class NewAlertCategoryTests: XCTestCase {
+    func a(_ e: String, _ sev: AlertSeverity = .moderate) -> SevereAlert {
+        SevereAlert(id: "x", event: e, headline: "HEAD", severity: sev, expires: nil)
+    }
+
+    func testFireWeather() {
+        for e in ["Red Flag Warning", "Fire Weather Watch", "Fire Warning"] { XCTAssertTrue(a(e).isFireWeather, e) }
+        XCTAssertFalse(a("Flood Warning").isFireWeather)
+        XCTAssertTrue(a("Red Flag Warning").fireAdvice.contains("No outdoor burning"))
+        XCTAssertTrue(a("Fire Weather Watch").fireAdvice.contains("may develop"))
+        XCTAssertTrue(a("Fire Warning").fireAdvice.contains("evacuation"))
+        XCTAssertTrue(a("Fire Warning").isLifeThreatening)
+        XCTAssertFalse(a("Red Flag Warning").isLifeThreatening)
+    }
+    func testHighWind() {
+        for e in ["High Wind Warning", "High Wind Watch", "Wind Advisory", "Lake Wind Advisory", "Extreme Wind Warning"] {
+            XCTAssertTrue(a(e).isWindNotifiable, e)
+        }
+        for e in ["Wind Chill Advisory", "Wind Chill Warning", "Hurricane Force Wind Warning", "Flood Warning"] {
+            XCTAssertFalse(a(e).isWindNotifiable, e)
+        }
+        XCTAssertTrue(a("Extreme Wind Warning").isLifeThreatening)
+        XCTAssertTrue(a("Wind Advisory").windAdvice.contains("Gusty"))
+        XCTAssertTrue(a("High Wind Warning").windAdvice.contains("Damaging"))
+    }
+    func testCoastal() {
+        for e in ["Rip Current Statement", "High Surf Advisory", "Beach Hazards Statement", "Small Craft Advisory",
+                  "Gale Warning", "Storm Warning", "Hazardous Seas Warning", "Storm Surge Warning",
+                  "Tsunami Warning", "Hurricane Force Wind Warning"] {
+            XCTAssertTrue(a(e).isCoastalHazard, e)
+        }
+        // "Winter Storm Warning" must not be mistaken for the marine "Storm Warning"; coastal flooding is a flood alert.
+        for e in ["Winter Storm Warning", "Coastal Flood Warning", "Flood Watch", "Tornado Warning"] {
+            XCTAssertFalse(a(e).isCoastalHazard, e)
+        }
+        XCTAssertTrue(a("Tsunami Warning").isLifeThreatening); XCTAssertTrue(a("Storm Surge Warning").isLifeThreatening)
+        XCTAssertFalse(a("Rip Current Statement").isLifeThreatening)
+        XCTAssertTrue(a("Rip Current Statement").coastalAdvice.contains("swim parallel"))
+        XCTAssertTrue(a("Tsunami Warning").coastalAdvice.contains("high ground"))
+    }
+    func testFog() {
+        for e in ["Dense Fog Advisory", "Freezing Fog Advisory"] { XCTAssertTrue(a(e).isFog, e) }
+        XCTAssertFalse(a("Wind Advisory").isFog)
+        XCTAssertTrue(a("Dense Fog Advisory").fogAdvice.contains("low-beam"))
+    }
+
+    // MARK: routing
+
+    func testRoutePicksFirstEnabledCategory() throws {
+        let r = try XCTUnwrap(a("Tornado Warning", .extreme).route(enabled: [.tornado, .wind], severeEnabled: true))
+        XCTAssertEqual(r.emoji, "🌪️")
+        XCTAssertTrue(r.body.hasPrefix("HEAD\nTake shelter now"))
+    }
+    func testRouteFallsBackToSevereOnlyWhenNoDedicatedCategoryEnabled() throws {
+        // Tornado category is off, so a Severe tornado alert is announced generically.
+        let r = try XCTUnwrap(a("Tornado Watch", .severe).route(enabled: [.flood], severeEnabled: true))
+        XCTAssertEqual(r.emoji, "⚠️"); XCTAssertEqual(r.body, "HEAD")
+        XCTAssertNil(a("Tornado Watch", .severe).route(enabled: [.flood], severeEnabled: false))
+        XCTAssertNil(a("Wind Advisory", .minor).route(enabled: [], severeEnabled: true))   // below Severe
+    }
+    func testRouteNoDoubleNotificationAndPriority() throws {
+        // A fire alert that is also Severe is announced once, by its dedicated category.
+        let r = try XCTUnwrap(a("Red Flag Warning", .severe).route(enabled: [.fire], severeEnabled: true))
+        XCTAssertEqual(r.emoji, "🔥")
+        // Wind advisory when only fog is enabled → nothing.
+        XCTAssertNil(a("Wind Advisory").route(enabled: [.fog], severeEnabled: false))
+        XCTAssertEqual(try XCTUnwrap(a("Dense Fog Advisory").route(enabled: [.fog], severeEnabled: false)).emoji, "🌫️")
+        XCTAssertEqual(try XCTUnwrap(a("High Surf Advisory").route(enabled: [.coastal], severeEnabled: false)).emoji, "🏖️")
+        XCTAssertEqual(try XCTUnwrap(a("High Wind Warning").route(enabled: [.wind], severeEnabled: false)).emoji, "💨")
+    }
+}
+
+final class ThunderAlertTests: XCTestCase {
+    let t0 = Date(timeIntervalSince1970: 1_796_976_000)
+    func slot(_ m: Int, code: Int) -> NowcastSlot { NowcastSlot(time: t0.addingTimeInterval(Double(m) * 60), precipMm: 0, weatherCode: code) }
+
+    func testThunderNow() throws {
+        let t = try XCTUnwrap(Nowcast(currentMm: 1, slots: [], currentCode: 95).thunderAlert(now: t0))
+        XCTAssertEqual(t.minutes, 0)
+        XCTAssertTrue(t.body.contains("right now"))
+        XCTAssertTrue(t.body.contains("you're close enough to be struck"))
+    }
+    func testThunderComing() throws {
+        let t = try XCTUnwrap(Nowcast(currentMm: 0, slots: [slot(15, code: 3), slot(45, code: 96)], currentCode: 3).thunderAlert(now: t0))
+        XCTAssertEqual(t.minutes, 30)      // slot ends at +45, covers +30…+45
+        XCTAssertTrue(t.body.contains("within about 30 minutes"))
+    }
+    func testNoThunder() {
+        XCTAssertNil(Nowcast(currentMm: 0, slots: [slot(15, code: 61), slot(30, code: 63)], currentCode: 61).thunderAlert(now: t0))
+        XCTAssertNil(Nowcast(currentMm: 0, slots: [slot(90, code: 95)], currentCode: 3).thunderAlert(now: t0))   // beyond window
+        XCTAssertNil(Nowcast(currentMm: 0, slots: [slot(-15, code: 95)], currentCode: 3).thunderAlert(now: t0)) // past
+    }
+    func testParseCurrentCode() throws {
+        let json = """
+        {"utc_offset_seconds":0,"current":{"time":"2026-12-11T08:00","precipitation":0.0,"weather_code":95},
+         "minutely_15":{"time":["2026-12-11T08:00"],"precipitation":[0.0],"weather_code":[95]}}
+        """
+        XCTAssertEqual(try NowcastClient.parse(Data(json.utf8)).currentCode, 95)
+    }
+}

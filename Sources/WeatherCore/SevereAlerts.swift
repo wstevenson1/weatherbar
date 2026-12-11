@@ -29,6 +29,8 @@ public struct SevereAlert: Sendable, Equatable, Identifiable {
     public var isLifeThreatening: Bool {
         func has(_ t: String) -> Bool { event.localizedCaseInsensitiveContains(t) }
         return (isTornado && (has("warning") || has("emergency"))) || (isFlashFlood && (has("warning") || has("emergency")))
+            || has("fire warning") || has("extreme wind warning")
+            || (has("tsunami") && has("warning")) || (has("storm surge") && has("warning"))
     }
 
     public var isFlood: Bool { event.localizedCaseInsensitiveContains("flood") }
@@ -43,6 +45,65 @@ public struct SevereAlert: Sendable, Equatable, Identifiable {
         if isFlashFlood && !isWatch { return "Move to higher ground now. Never drive through flooded roads — turn around, don't drown." }
         if isWatch { return "Flooding is possible. Avoid low-lying areas and be ready to move to higher ground." }
         return "Flooding is occurring or imminent. Avoid flooded roads and low-lying areas."
+    }
+
+    // MARK: Fire weather
+
+    /// Red Flag Warning, Fire Weather Watch, and Fire Warning (wildfire evacuation guidance).
+    public var isFireWeather: Bool {
+        event.localizedCaseInsensitiveContains("red flag") || event.localizedCaseInsensitiveContains("fire weather")
+            || event.localizedCaseInsensitiveContains("fire warning")
+    }
+    public var fireAdvice: String {
+        func has(_ t: String) -> Bool { event.localizedCaseInsensitiveContains(t) }
+        if has("fire warning") { return "A wildfire threatens your area. Be ready to leave and follow official evacuation orders." }
+        if has("watch") { return "Critical fire weather may develop. Avoid outdoor burning and anything that could spark a fire." }
+        return "Critical fire weather: strong winds, low humidity and dry fuels. No outdoor burning, don't toss cigarettes, and park away from dry grass."
+    }
+
+    // MARK: High wind
+
+    /// NWS wind products (High Wind, Wind Advisory, Extreme Wind...). Wind chill and marine/hurricane-force products are excluded.
+    public var isWind: Bool {
+        event.localizedCaseInsensitiveContains("wind") && !event.localizedCaseInsensitiveContains("chill") && !isCoastalHazard
+    }
+    public var isWindNotifiable: Bool {
+        isWind && ["warning", "watch", "advisory"].contains { event.localizedCaseInsensitiveContains($0) }
+    }
+    public var windAdvice: String {
+        func has(_ t: String) -> Bool { event.localizedCaseInsensitiveContains(t) }
+        if has("extreme wind") { return "Extreme winds are imminent. Take shelter now in an interior room away from windows." }
+        if has("watch") { return "Damaging winds are possible. Secure outdoor items and charge devices." }
+        if has("warning") { return "Damaging winds. Secure outdoor items, stay away from trees and power lines, and expect outages." }
+        return "Gusty winds can blow around unsecured objects and make driving difficult, especially for tall vehicles."
+    }
+
+    // MARK: Coastal hazards
+
+    /// Rip currents, high surf, marine wind/storm products, storm surge and tsunamis. Coastal flooding is handled by flood alerts.
+    public var isCoastalHazard: Bool {
+        if isFlood { return false }
+        let e = event.lowercased()
+        if e == "storm warning" || e == "storm watch" { return true }
+        return ["rip current", "high surf", "beach hazard", "small craft", "gale", "hazardous seas",
+                "storm surge", "tsunami", "hurricane force wind"].contains { e.contains($0) }
+    }
+    public var coastalAdvice: String {
+        func has(_ t: String) -> Bool { event.localizedCaseInsensitiveContains(t) }
+        if has("tsunami") { return "Move to high ground or inland immediately and follow official guidance." }
+        if has("storm surge") { return "Life-threatening storm surge. Follow evacuation orders from local officials." }
+        if has("rip current") { return "Dangerous currents. Swim near a lifeguard; if caught, swim parallel to shore, then back in." }
+        if has("surf") || has("beach") || has("hazardous seas") {
+            return "Large waves and strong currents. Stay off rocks and jetties and keep out of the water."
+        }
+        return "Hazardous conditions for boats. Small vessels should stay in port."
+    }
+
+    // MARK: Fog
+
+    public var isFog: Bool { event.localizedCaseInsensitiveContains("fog") }
+    public var fogAdvice: String {
+        "Visibility may drop below a quarter mile. Slow down, use low-beam headlights and leave extra distance."
     }
 
     public var isHeat: Bool { event.localizedCaseInsensitiveContains("heat") }
@@ -138,5 +199,56 @@ public struct SevereAlertClient: Sendable {
                                severity: AlertSeverity(f.properties.severity), expires: exp)
         }
         return alerts.sorted { $0.severity > $1.severity }
+    }
+}
+
+
+/// One notification category per alert, in priority order (the first enabled match wins).
+public enum AlertCategory: CaseIterable, Sendable {
+    case tornado, flood, winter, heat, fire, wind, coastal, fog
+
+    public var emoji: String {
+        switch self {
+        case .tornado: return "🌪️"; case .flood: return "🌊"; case .winter: return "❄️"; case .heat: return "🥵"
+        case .fire: return "🔥"; case .wind: return "💨"; case .coastal: return "🏖️"; case .fog: return "🌫️"
+        }
+    }
+}
+
+extension SevereAlert {
+    public func matches(_ c: AlertCategory) -> Bool {
+        switch c {
+        case .tornado: return isTornado
+        case .flood: return isFloodNotifiable
+        case .winter: return isWinterNotifiable
+        case .heat: return isHeatNotifiable
+        case .fire: return isFireWeather
+        case .wind: return isWindNotifiable
+        case .coastal: return isCoastalHazard
+        case .fog: return isFog
+        }
+    }
+
+    public func advice(for c: AlertCategory) -> String {
+        switch c {
+        case .tornado: return tornadoAdvice
+        case .flood: return floodAdvice
+        case .winter: return winterAdvice
+        case .heat: return heatAdvice
+        case .fire: return fireAdvice
+        case .wind: return windAdvice
+        case .coastal: return coastalAdvice
+        case .fog: return fogAdvice
+        }
+    }
+
+    /// Picks how this alert should be announced: the first category (in priority order) that is both
+    /// enabled and matches, else a generic severe notification when `severeEnabled` and severity is Severe+.
+    public func route(enabled: Set<AlertCategory>, severeEnabled: Bool) -> (emoji: String, body: String)? {
+        for c in AlertCategory.allCases where enabled.contains(c) && matches(c) {
+            return (c.emoji, "\(headline)\n\(advice(for: c))")
+        }
+        if severeEnabled && severity >= .severe { return ("⚠️", headline) }
+        return nil
     }
 }

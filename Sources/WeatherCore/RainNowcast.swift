@@ -38,9 +38,27 @@ public struct RainSoonAlert: Sendable, Equatable {
     }
 }
 
+public struct ThunderAlert: Sendable, Equatable {
+    public var minutes: Int   // 0 = already overhead
+    public var body: String {
+        let when = minutes <= 1 ? "Thunderstorms are in the forecast right now" : "Thunderstorms are forecast within about \(minutes) minutes"
+        return "\(when) — lightning is possible. Head indoors; if you hear thunder, you're close enough to be struck."
+    }
+}
+
 public struct Nowcast: Sendable {
     public var currentMm: Double
     public var slots: [NowcastSlot]
+    public var currentCode: Int = 0
+
+    /// Forecast-based (not strike detection): thunderstorm weather codes now or within `windowMinutes`.
+    public func thunderAlert(now: Date = Date(), windowMinutes: Int = 60) -> ThunderAlert? {
+        func isThunder(_ c: Int) -> Bool { c >= 95 }
+        if isThunder(currentCode) { return ThunderAlert(minutes: 0) }
+        let limit = now.addingTimeInterval(Double(windowMinutes) * 60)
+        guard let slot = slots.first(where: { $0.time > now && $0.time <= limit && isThunder($0.weatherCode) }) else { return nil }
+        return ThunderAlert(minutes: max(0, Int((slot.time.addingTimeInterval(-15 * 60).timeIntervalSince(now) / 60).rounded())))
+    }
 
     /// Rain that is about to start: it must be dry right now, and a 15-minute slot ending within
     /// `windowMinutes` must reach `thresholdMm`.
@@ -56,7 +74,11 @@ public struct Nowcast: Sendable {
 }
 
 struct NowcastResponse: Decodable {
-    struct Current: Decodable { let precipitation: Double? }
+    struct Current: Decodable {
+        let precipitation: Double?
+        let code: Int?
+        enum CodingKeys: String, CodingKey { case precipitation, code = "weather_code" }
+    }
     struct Minutely: Decodable {
         let time: [String]
         let precipitation: [Double?]
@@ -80,7 +102,7 @@ public struct NowcastClient: Sendable {
         c.queryItems = [
             .init(name: "latitude", value: String(loc.latitude)),
             .init(name: "longitude", value: String(loc.longitude)),
-            .init(name: "current", value: "precipitation"),
+            .init(name: "current", value: "precipitation,weather_code"),
             .init(name: "minutely_15", value: "precipitation,weather_code"),
             .init(name: "forecast_minutely_15", value: "8"),
             .init(name: "timezone", value: "auto"),
@@ -102,6 +124,6 @@ public struct NowcastClient: Sendable {
             guard let t = f.date(from: m.time[i]) else { continue }
             slots.append(NowcastSlot(time: t, precipMm: (m.precipitation[i] ?? nil) ?? 0, weatherCode: (m.code?[i] ?? nil) ?? 0))
         }
-        return Nowcast(currentMm: r.current.precipitation ?? 0, slots: slots)
+        return Nowcast(currentMm: r.current.precipitation ?? 0, slots: slots, currentCode: r.current.code ?? 0)
     }
 }

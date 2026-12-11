@@ -261,61 +261,95 @@ struct AddLocationPane: View {
 struct SettingsPane: View {
     @EnvironmentObject var store: WeatherStore
     let done: () -> Void
+    @State private var tab = 0
 
     var body: some View {
-        Form {
+        VStack(spacing: 0) {
+            Picker("", selection: $tab) {
+                Text("General").tag(0); Text("Notifications").tag(1)
+            }
+            .pickerStyle(.segmented).labelsHidden().padding(.horizontal, 14).padding(.top, 12)
+
+            Form {
+                if tab == 0 { general } else { notifications }
+            }
+            .formStyle(.grouped)
+
+            HStack {
+                Button("Done", action: done)
+                Spacer()
+                Button("Quit WeatherBar") { NSApplication.shared.terminate(nil) }
+            }
+            .padding(.horizontal, 14).padding(.vertical, 8)
+        }
+        .frame(height: 580, alignment: .top)
+    }
+
+    // MARK: General
+
+    @ViewBuilder private var general: some View {
+        Section {
             Picker("Units", selection: Binding(get: { store.units }, set: { store.unitsRaw = $0.rawValue })) {
                 Text("°F, mph").tag(Units.imperial); Text("°C, km/h").tag(Units.metric)
             }
-            Picker("Refresh every", selection: Binding(get: { store.refreshMinutes }, set: { store.refreshMinutes = $0 })) {
+            Picker("Refresh every", selection: $store.refreshMinutes) {
                 Text("15 minutes").tag(15); Text("30 minutes").tag(30); Text("60 minutes").tag(60)
             }
-            Picker("Menu bar unit", selection: Binding(get: { store.menuBarUnitRaw }, set: { store.menuBarUnitRaw = $0 })) {
+            Toggle("Show temperature in menu bar", isOn: $store.showMenuBarTemp)
+            Picker("Menu bar unit", selection: $store.menuBarUnitRaw) {
                 Text("Same as app").tag("app"); Text("°F").tag(Units.imperial.rawValue); Text("°C").tag(Units.metric.rawValue)
             }.disabled(!store.showMenuBarTemp)
-            Toggle("Show temperature in menu bar", isOn: Binding(get: { store.showMenuBarTemp }, set: { store.showMenuBarTemp = $0 }))
-            Toggle("Daily morning summary", isOn: Binding(get: { store.morningSummary }, set: { store.morningSummary = $0 }))
-            if store.morningSummary {
-                DatePicker("Send at", selection: Binding(
-                    get: { Calendar.current.date(bySettingHour: store.morningSummaryMinutes / 60,
-                                                 minute: store.morningSummaryMinutes % 60, second: 0, of: Date()) ?? Date() },
-                    set: { let c = Calendar.current.dateComponents([.hour, .minute], from: $0)
-                           store.morningSummaryMinutes = (c.hour ?? 7) * 60 + (c.minute ?? 30) }),
-                    displayedComponents: .hourAndMinute)
-            }
-            Toggle("Tomorrow preview (evening)", isOn: Binding(get: { store.tomorrowPreview }, set: { store.tomorrowPreview = $0 }))
-            if store.tomorrowPreview {
-                minutesPicker("Send at", Binding(get: { store.tomorrowPreviewMinutes }, set: { store.tomorrowPreviewMinutes = $0 }))
-            }
-            Toggle("Weekly forecast summary", isOn: Binding(get: { store.weeklySummary }, set: { store.weeklySummary = $0 }))
-            if store.weeklySummary {
-                Picker("Day", selection: Binding(get: { store.weeklySummaryWeekday }, set: { store.weeklySummaryWeekday = $0 })) {
-                    ForEach(Array(Calendar.current.weekdaySymbols.enumerated()), id: \.offset) { i, n in Text(n).tag(i + 1) }
+            Toggle("Launch at login", isOn: Binding(get: { store.launchAtLogin }, set: { store.launchAtLogin = $0 }))
+        }
+        DressThresholdsSection()
+        Section("Saved locations") {
+            ForEach(store.locations) { loc in
+                HStack {
+                    Text(loc.displayName)
+                    Spacer()
+                    if store.locations.count > 1 {
+                        Button { store.remove(loc) } label: { Image(systemName: "trash") }.buttonStyle(.plain)
+                    }
                 }
-                DatePicker("Send at", selection: Binding(
-                    get: { Calendar.current.date(bySettingHour: store.weeklySummaryMinutes / 60,
-                                                 minute: store.weeklySummaryMinutes % 60, second: 0, of: Date()) ?? Date() },
-                    set: { let c = Calendar.current.dateComponents([.hour, .minute], from: $0)
-                           store.weeklySummaryMinutes = (c.hour ?? 18) * 60 + (c.minute ?? 0) }),
-                    displayedComponents: .hourAndMinute)
             }
-            Toggle("Quiet hours (hold back notifications)", isOn: Binding(get: { store.quietHoursEnabled }, set: { store.quietHoursEnabled = $0 }))
+        }
+    }
+
+    // MARK: Notifications
+
+    @ViewBuilder private var notifications: some View {
+        Section("Delivery") {
+            TestNotificationRow()
+            Toggle("Quiet hours (hold back notifications)", isOn: $store.quietHoursEnabled)
             if store.quietHoursEnabled {
-                minutesPicker("From", Binding(get: { store.quietStartMinutes }, set: { store.quietStartMinutes = $0 }))
-                minutesPicker("Until", Binding(get: { store.quietEndMinutes }, set: { store.quietEndMinutes = $0 }))
-                Text("Tornado and flash flood warnings still come through. Held-back alerts are sent when quiet hours end if still active.")
+                minutesPicker("From", $store.quietStartMinutes)
+                minutesPicker("Until", $store.quietEndMinutes)
+                Text("Tornado and flash flood warnings, wildfire evacuation warnings, extreme wind and tsunami warnings still come through. Held-back alerts are sent when quiet hours end if still active.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Toggle("Freeze warning (evening heads-up)", isOn: Binding(get: { store.freezeAlerts }, set: { store.freezeAlerts = $0 }))
-            if store.freezeAlerts {
-                Picker("Warn when overnight low is", selection: Binding(get: { store.freezeThresholdF }, set: { store.freezeThresholdF = $0 })) {
-                    Text(store.units == .imperial ? "32°F or below (freeze)" : "0°C or below (freeze)").tag(32)
-                    Text(store.units == .imperial ? "36°F or below (frost)" : "2°C or below (frost)").tag(36)
+            Toggle("Also watch my other saved locations", isOn: $store.monitorAllLocations)
+            Text("Alerts are checked for every saved city. Summaries and the menu bar follow the city you're viewing.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+
+        Section("Daily summaries") {
+            Toggle("Morning summary", isOn: $store.morningSummary)
+            if store.morningSummary { minutesPicker("Send at", $store.morningSummaryMinutes) }
+            Toggle("Tomorrow preview (evening)", isOn: $store.tomorrowPreview)
+            if store.tomorrowPreview { minutesPicker("Send at", $store.tomorrowPreviewMinutes) }
+            Toggle("Weekly forecast summary", isOn: $store.weeklySummary)
+            if store.weeklySummary {
+                Picker("Day", selection: $store.weeklySummaryWeekday) {
+                    ForEach(Array(Calendar.current.weekdaySymbols.enumerated()), id: \.offset) { i, n in Text(n).tag(i + 1) }
                 }
+                minutesPicker("Send at", $store.weeklySummaryMinutes)
             }
-            Toggle("Rain starting soon (15-minute alert)", isOn: Binding(get: { store.rainSoonAlerts }, set: { store.rainSoonAlerts = $0 }))
-            Toggle("Rain alerts (notify when rain is likely soon)", isOn: Binding(get: { store.rainAlerts }, set: { store.rainAlerts = $0 }))
-            Toggle("Wind alerts (notify when gusts are strong)", isOn: Binding(get: { store.windAlerts }, set: { store.windAlerts = $0 }))
+        }
+
+        Section("Rain & wind") {
+            Toggle("Rain starting soon (15-minute alert)", isOn: $store.rainSoonAlerts)
+            Toggle("Rain likely in the next few hours", isOn: $store.rainAlerts)
+            Toggle("Strong wind gusts in the forecast", isOn: $store.windAlerts)
             if store.windAlerts {
                 let imperial = store.units == .imperial
                 let shown = Binding<Double>(
@@ -326,24 +360,45 @@ struct SettingsPane: View {
                         Text("\(Int(shown.wrappedValue)) \(store.units.speedUnit)").monospacedDigit().foregroundStyle(.secondary) }
                 }
             }
-            Toggle("Tornado alerts (watches & warnings, US only)", isOn: Binding(get: { store.tornadoAlerts }, set: { store.tornadoAlerts = $0 }))
-            Toggle("Flood alerts (watches & warnings, US only)", isOn: Binding(get: { store.floodAlerts }, set: { store.floodAlerts = $0 }))
-            Toggle("Winter storm alerts (watches & warnings, US only)", isOn: Binding(get: { store.winterAlerts }, set: { store.winterAlerts = $0 }))
-            Toggle("Heat alerts (advisories & warnings, US only)", isOn: Binding(get: { store.heatAlerts }, set: { store.heatAlerts = $0 }))
-            Toggle("Air quality & wildfire smoke alerts", isOn: Binding(get: { store.airQualityAlerts }, set: { store.airQualityAlerts = $0 }))
-            Picker("Air quality alert level", selection: Binding(get: { store.airQualityThreshold }, set: { store.airQualityThreshold = $0 })) {
-                Text("Unhealthy for sensitive groups (AQI 101+)").tag(101)
-                Text("Unhealthy (AQI 151+)").tag(151)
-                Text("Very unhealthy (AQI 201+)").tag(201)
+        }
+
+        Section("Official alerts — National Weather Service (US only)") {
+            Toggle("Severe weather (any Severe or Extreme alert)", isOn: $store.severeAlerts)
+            Toggle("Tornado watches & warnings", isOn: $store.tornadoAlerts)
+            Toggle("Flood & flash flood watches & warnings", isOn: $store.floodAlerts)
+            Toggle("Winter storm, blizzard & extreme cold", isOn: $store.winterAlerts)
+            Toggle("Heat advisories & warnings", isOn: $store.heatAlerts)
+            Toggle("Red flag & fire weather", isOn: $store.fireWeatherAlerts)
+            Toggle("High wind watches, warnings & advisories", isOn: $store.highWindAlerts)
+            Toggle("Coastal hazards (rip currents, surf, surge, marine)", isOn: $store.coastalAlerts)
+            Toggle("Dense fog advisories", isOn: $store.fogAlerts)
+        }
+
+        Section("Air, sun, cold & storms") {
+            Toggle("Thunderstorms nearby (forecast-based, not strike detection)", isOn: $store.lightningAlerts)
+            Toggle("Air quality & wildfire smoke", isOn: $store.airQualityAlerts)
+            if store.airQualityAlerts {
+                Picker("Alert level", selection: $store.airQualityThreshold) {
+                    Text("Unhealthy for sensitive groups (AQI 101+)").tag(101)
+                    Text("Unhealthy (AQI 151+)").tag(151)
+                    Text("Very unhealthy (AQI 201+)").tag(201)
+                }
             }
-            Toggle("UV index alerts (once a day when UV is high)", isOn: Binding(get: { store.uvAlerts }, set: { store.uvAlerts = $0 }))
+            Toggle("UV index (once a day)", isOn: $store.uvAlerts)
             if store.uvAlerts {
-                Picker("Alert when UV reaches", selection: Binding(get: { store.uvThreshold }, set: { store.uvThreshold = $0 })) {
+                Picker("Alert when UV reaches", selection: $store.uvThreshold) {
                     Text("Moderate (3)").tag(3); Text("High (6)").tag(6)
                     Text("Very high (8)").tag(8); Text("Extreme (11)").tag(11)
                 }
             }
-            Toggle("Hurricane tracker (notify when a storm is near)", isOn: Binding(get: { store.hurricaneAlerts }, set: { store.hurricaneAlerts = $0 }))
+            Toggle("Freeze warning (evening heads-up)", isOn: $store.freezeAlerts)
+            if store.freezeAlerts {
+                Picker("Warn when overnight low is", selection: $store.freezeThresholdF) {
+                    Text(store.units == .imperial ? "32°F or below (freeze)" : "0°C or below (freeze)").tag(32)
+                    Text(store.units == .imperial ? "36°F or below (frost)" : "2°C or below (frost)").tag(36)
+                }
+            }
+            Toggle("Hurricane tracker", isOn: $store.hurricaneAlerts)
             if store.hurricaneAlerts {
                 let imperial = store.units == .imperial
                 let shown = Binding<Double>(
@@ -354,29 +409,7 @@ struct SettingsPane: View {
                         Text("\(Int(shown.wrappedValue)) \(imperial ? "mi" : "km")").monospacedDigit().foregroundStyle(.secondary) }
                 }
             }
-            Toggle("Severe weather alerts (US only)", isOn: Binding(get: { store.severeAlerts }, set: { store.severeAlerts = $0 }))
-            TestNotificationRow()
-            Toggle("Launch at login", isOn: Binding(get: { store.launchAtLogin }, set: { store.launchAtLogin = $0 }))
-            DressThresholdsSection()
-            Section("Saved locations") {
-                ForEach(store.locations) { loc in
-                    HStack {
-                        Text(loc.displayName)
-                        Spacer()
-                        if store.locations.count > 1 {
-                            Button { store.remove(loc) } label: { Image(systemName: "trash") }.buttonStyle(.plain)
-                        }
-                    }
-                }
-            }
-            HStack {
-                Button("Done", action: done)
-                Spacer()
-                Button("Quit WeatherBar") { NSApplication.shared.terminate(nil) }
-            }
         }
-        .formStyle(.grouped)
-        .frame(height: 580, alignment: .top)
     }
 }
 

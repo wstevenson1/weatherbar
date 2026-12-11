@@ -105,3 +105,19 @@ Opt-in evening notification (default 8 PM) with tomorrow's conditions, high/low 
 
 ## 15-minute rain alert
 Opt-in. While enabled, 15-minute precipitation is checked every 5 minutes. If it is dry now and a 15-minute slot ending within the next 30 minutes reaches 0.1 mm, a notification such as "Rain starting in about 15 minutes (moderate) — grab an umbrella" is sent (snow is worded separately), at most once per 90 minutes and respecting quiet hours. 15-minute data is native in the US, central Europe and Japan; elsewhere it is interpolated from hourly data and less precise.
+
+## Additional NWS alert categories (US only, opt-in)
+- **Red flag & fire weather:** Red Flag Warning, Fire Weather Watch, and Fire Warning (wildfire evacuation guidance).
+- **High wind:** High Wind and Extreme Wind watches/warnings and Wind Advisories. Wind chill is left to winter alerts.
+- **Coastal hazards:** rip currents, high surf, beach hazards, small craft/gale/storm warnings, hazardous seas, storm surge, tsunami. Coastal flooding stays under flood alerts.
+- **Dense fog:** Dense Fog and Freezing Fog advisories.
+- Each NWS alert is announced once, by the first enabled category in priority order (tornado, flood, winter, heat, fire, wind, coastal, fog); the generic "Severe weather" toggle only announces alerts no dedicated category claimed. Fire Warning, Extreme Wind Warning, Tsunami Warning and Storm Surge Warning, like tornado and flash flood warnings, pass through quiet hours.
+
+## Thunderstorms nearby (lightning risk)
+Opt-in. Forecast-based, **not** real-time strike detection (no free strike feed is available). Uses the same 5-minute 15-minute-precipitation check as the rain alert: a notification when thunderstorm weather codes are forecast now or within the hour, at most once per 2 hours.
+
+## Alerts for all saved locations
+Opt-in ("Also watch my other saved locations"). The alert checks (rain, wind, UV, freeze, air quality, hurricanes, NWS alerts, 15-minute rain and thunderstorm) also run for every saved city; de-duplication is tracked per location and notifications are titled with the city. The popover, menu bar, tooltip and the morning/tomorrow/weekly summaries continue to follow the city you are viewing.
+
+## Settings layout
+Settings has two tabs. **General:** units, refresh, menu bar, launch at login, dress thresholds, saved locations. **Notifications:** delivery (test, quiet hours, all locations), daily summaries, rain & wind, official NWS alerts, and air/sun/cold/storm alerts.
