@@ -33,6 +33,7 @@ struct WeatherPane: View {
             if let s = store.snapshot {
                 VStack(alignment: .leading, spacing: 0) {
                     AlertsBanner(alerts: store.alerts)
+                    StormBanner(storms: store.storms, units: store.units, locationName: store.selected?.name ?? "")
                     HeaderView(snap: s)
                     Rectangle().fill(Theme.mint).frame(height: 4)
                     VStack(alignment: .leading, spacing: 16) {
@@ -302,6 +303,18 @@ struct SettingsPane: View {
                         Text("\(Int(shown.wrappedValue)) \(store.units.speedUnit)").monospacedDigit().foregroundStyle(.secondary) }
                 }
             }
+            Toggle("Tornado alerts (watches & warnings, US only)", isOn: Binding(get: { store.tornadoAlerts }, set: { store.tornadoAlerts = $0 }))
+            Toggle("Hurricane tracker (notify when a storm is near)", isOn: Binding(get: { store.hurricaneAlerts }, set: { store.hurricaneAlerts = $0 }))
+            if store.hurricaneAlerts {
+                let imperial = store.units == .imperial
+                let shown = Binding<Double>(
+                    get: { imperial ? store.hurricaneRadiusMiles : (store.hurricaneRadiusMiles * 1.609344 / 50).rounded() * 50 },
+                    set: { store.hurricaneRadiusMiles = imperial ? $0 : $0 / 1.609344 })
+                Stepper(value: shown, in: (imperial ? 100 : 150)...(imperial ? 1500 : 2400), step: imperial ? 100 : 150) {
+                    HStack { Text("Alert when within"); Spacer()
+                        Text("\(Int(shown.wrappedValue)) \(imperial ? "mi" : "km")").monospacedDigit().foregroundStyle(.secondary) }
+                }
+            }
             Toggle("Severe weather alerts (US only)", isOn: Binding(get: { store.severeAlerts }, set: { store.severeAlerts = $0 }))
             TestNotificationRow()
             Toggle("Launch at login", isOn: Binding(get: { store.launchAtLogin }, set: { store.launchAtLogin = $0 }))
@@ -494,6 +507,28 @@ struct TestNotificationRow: View {
                 if sending { ProgressView().controlSize(.small) }
             }
             if let status { Text(status).font(.caption).foregroundStyle(.secondary) }
+        }
+    }
+}
+
+
+struct StormBanner: View {
+    let storms: [NearbyStorm]
+    let units: Units
+    let locationName: String
+    var body: some View {
+        if !storms.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(storms.prefix(2)) { n in
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "hurricane")
+                        Text(n.summary(locationName: locationName, units: units)).font(.caption.weight(.semibold))
+                    }
+                }
+            }
+            .foregroundStyle(.white)
+            .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(red: 0.35, green: 0.25, blue: 0.75))
         }
     }
 }

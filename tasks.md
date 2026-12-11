@@ -39,3 +39,4 @@ Legend: [ ] todo, [x] done. Milestone refs in MILESTONES.md.
 - [x] T24 Wind alert notification (opt-in; gusts >= threshold within 3h; threshold editable; once per 6h)
 - [x] T25 Daily morning summary notification (opt-in, time picker, rescheduled after every refresh)
 - [x] T26 Weekly forecast summary notification (opt-in, weekday + time pickers; fetch 14 days, UI shows 7)
+- [x] T27 Tornado alerts (NWS watches/warnings, shelter advice, 5-min alert polling) and hurricane tracker (NHC feed, radius, banner + notification on approach/upgrade)

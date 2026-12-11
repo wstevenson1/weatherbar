@@ -13,6 +13,7 @@ final class WeatherStore: ObservableObject {
     @Published var errorMessage: String?
 
     @Published var alerts: [SevereAlert] = []
+    @Published var storms: [NearbyStorm] = []
     @Published var advisor = DressAdvisor() { didSet { persistAdvisor(); scheduleMorningSummary(); scheduleWeeklySummary() } }
 
     @Published var searchResults: [Location] = []
@@ -22,7 +23,7 @@ final class WeatherStore: ObservableObject {
     @AppStorage("units") var unitsRaw = Units.imperial.rawValue { didSet { objectWillChange.send(); Task { await refresh() } } }
     @AppStorage("refreshMinutes") var refreshMinutes = 30 { didSet { objectWillChange.send(); scheduleTimer() } }
     @AppStorage("rainAlerts") var rainAlerts = false { didSet { objectWillChange.send(); if rainAlerts { requestNotificationAccess() } } }
-    @AppStorage("severeAlerts") var severeAlerts = false { didSet { objectWillChange.send(); if severeAlerts { requestNotificationAccess() } } }
+    @AppStorage("severeAlerts") var severeAlerts = false { didSet { objectWillChange.send(); if severeAlerts { requestNotificationAccess() }; scheduleAlertPolling() } }
     /// "app" follows the main units; "imperial" / "metric" force °F / °C in the menu bar only.
     @AppStorage("menuBarUnit") var menuBarUnitRaw = "app" { didSet { objectWillChange.send() } }
     @AppStorage("windAlerts") var windAlerts = false { didSet { objectWillChange.send(); if windAlerts { requestNotificationAccess() } } }
@@ -46,6 +47,12 @@ final class WeatherStore: ObservableObject {
     @AppStorage("weeklySummaryMinutes") var weeklySummaryMinutes = 1080 {
         didSet { objectWillChange.send(); scheduleWeeklySummary() }
     }
+    @AppStorage("tornadoAlerts") var tornadoAlerts = false {
+        didSet { objectWillChange.send(); if tornadoAlerts { requestNotificationAccess() }; scheduleAlertPolling() }
+    }
+    @AppStorage("hurricaneAlerts") var hurricaneAlerts = false { didSet { objectWillChange.send(); if hurricaneAlerts { requestNotificationAccess() } } }
+    /// Notify/show storms within this many miles (shown in the user's units in Settings).
+    @AppStorage("hurricaneRadiusMiles") var hurricaneRadiusMiles = 500.0 { didSet { objectWillChange.send(); Task { await refreshStorms() } } }
     @AppStorage("showMenuBarTemp") var showMenuBarTemp = true { didSet { objectWillChange.send() } }
 
     var units: Units { Units(rawValue: unitsRaw) ?? .imperial }
@@ -54,6 +61,8 @@ final class WeatherStore: ObservableObject {
     private let client = OpenMeteoClient()
     private let geocoder = Geocoder()
     private let alertClient = SevereAlertClient()
+    private let hurricaneClient = HurricaneClient()
+    private var alertTimer: Timer?
     private var timer: Timer?
     private var wakeObserver: NSObjectProtocol?
 
@@ -69,6 +78,7 @@ final class WeatherStore: ObservableObject {
             locations = [d]; selectedID = d.id
         }
         scheduleTimer()
+        scheduleAlertPolling()
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in await self?.refresh() }
@@ -106,6 +116,7 @@ final class WeatherStore: ObservableObject {
             scheduleMorningSummary()
             scheduleWeeklySummary()
             await refreshAlerts(for: loc)
+            await refreshStorms()
         } catch {
             errorMessage = (error as? URLError)?.code == .notConnectedToInternet
                 ? "Offline" : error.localizedDescription
@@ -118,7 +129,7 @@ final class WeatherStore: ObservableObject {
 
     private func requestNotificationAccess() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { [weak self] granted, _ in
-            if !granted { Task { @MainActor in self?.rainAlerts = false; self?.severeAlerts = false; self?.windAlerts = false; self?.morningSummary = false; self?.weeklySummary = false } }
+            if !granted { Task { @MainActor in self?.rainAlerts = false; self?.severeAlerts = false; self?.windAlerts = false; self?.morningSummary = false; self?.weeklySummary = false; self?.tornadoAlerts = false; self?.hurricaneAlerts = false } }
         }
     }
 
@@ -228,13 +239,18 @@ final class WeatherStore: ObservableObject {
         // Failures keep the previous alerts; the forecast itself already succeeded.
         guard let fetched = try? await alertClient.fetch(for: loc), loc.id == selected?.id else { return }
         alerts = fetched
-        guard severeAlerts else { return }
+        guard severeAlerts || tornadoAlerts else { return }
         let key = "notifiedAlertIDs"
         let seen = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
-        for a in fetched where a.severity >= .severe && !seen.contains(a.id) {
+        for a in fetched where !seen.contains(a.id) {
             let content = UNMutableNotificationContent()
-            content.title = "⚠️ \(a.event) — \(loc.name)"
-            content.body = a.headline
+            if tornadoAlerts && a.isTornado {
+                content.title = "🌪️ \(a.event) — \(loc.name)"
+                content.body = "\(a.headline)\n\(a.tornadoAdvice)"
+            } else if severeAlerts && a.severity >= .severe && !(a.isTornado && tornadoAlerts) {
+                content.title = "⚠️ \(a.event) — \(loc.name)"
+                content.body = a.headline
+            } else { continue }
             content.sound = .default
             try? await UNUserNotificationCenter.current().add(
                 UNNotificationRequest(identifier: a.id, content: content, trigger: nil))
@@ -243,8 +259,41 @@ final class WeatherStore: ObservableObject {
         UserDefaults.standard.set(fetched.map(\.id), forKey: key)
     }
 
+    // MARK: Alert polling (tornado warnings are short-lived, so poll faster than the forecast)
+
+    private func scheduleAlertPolling() {
+        alertTimer?.invalidate(); alertTimer = nil
+        guard severeAlerts || tornadoAlerts else { return }
+        alertTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, let loc = self.selected else { return }
+                await self.refreshAlerts(for: loc)
+            }
+        }
+    }
+
+    // MARK: Hurricane tracker (NHC)
+
+    func refreshStorms() async {
+        guard let loc = selected, let all = try? await hurricaneClient.fetch() else { return }
+        let near = HurricaneClient.nearby(all, to: loc, radiusMiles: hurricaneRadiusMiles)
+        storms = near
+        guard hurricaneAlerts else { return }
+        let key = "notifiedStormStages"
+        let seen = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
+        for n in near where !seen.contains(n.storm.stageKey) {
+            let content = UNMutableNotificationContent()
+            content.title = "🌀 \(n.storm.title)"
+            content.body = n.summary(locationName: loc.name, units: units)
+            content.sound = .default
+            try? await UNUserNotificationCenter.current().add(
+                UNNotificationRequest(identifier: "storm-\(n.storm.stageKey)", content: content, trigger: nil))
+        }
+        UserDefaults.standard.set(near.map(\.storm.stageKey), forKey: key)
+    }
+
     func select(_ loc: Location) {
-        selectedID = loc.id; snapshot = nil; alerts = []; persist()
+        selectedID = loc.id; snapshot = nil; alerts = []; storms = []; persist()
         Task { await refresh() }
     }
 

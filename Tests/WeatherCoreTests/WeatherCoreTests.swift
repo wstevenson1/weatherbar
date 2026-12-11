@@ -280,3 +280,71 @@ final class WeeklySummaryTests: XCTestCase {
         XCTAssertNil(snap(days: 4).weeklySummary(firedAt: day0.addingTimeInterval(18 * 3600 + 86400 * 2), locationName: "X"))
     }
 }
+
+
+final class HurricaneTests: XCTestCase {
+    let json = """
+    {"activeStorms":[
+     {"id":"al142026","binNumber":"AT4","name":"Milton","classification":"HU","intensity":"100","pressure":"950",
+      "latitude":"25.0N","longitude":"84.0W","latitudeNumeric":25.0,"longitudeNumeric":-84.0,"movementDir":80,"movementSpeed":12},
+     {"id":"ep052026","name":"Eugene","classification":"TS","intensity":45,"latitudeNumeric":"15.0","longitudeNumeric":"-110.0","movementDir":300,"movementSpeed":8},
+     {"id":"bad","name":"NoPos","classification":"TD"}
+    ]}
+    """
+
+    func testParse() throws {
+        let s = try HurricaneClient.parse(Data(json.utf8))
+        XCTAssertEqual(s.count, 2)               // entry without a position is dropped
+        XCTAssertEqual(s[0].category, 3)         // 100 kt = Cat 3
+        XCTAssertEqual(s[0].title, "Hurricane Milton")
+        XCTAssertEqual(s[1].windKt, 45)          // numeric intensity + string coordinates both parse
+        XCTAssertEqual(s[1].longitude, -110)
+        XCTAssertNil(s[1].category)
+        XCTAssertEqual(try HurricaneClient.parse(Data(#"{"activeStorms":[]}"#.utf8)).count, 0)
+    }
+    func testCategories() {
+        func cat(_ kt: Double) -> Int? {
+            TropicalStorm(id: "x", name: "X", classification: "HU", windKt: kt, latitude: 0, longitude: 0).category
+        }
+        XCTAssertEqual(cat(64), 1); XCTAssertEqual(cat(82), 1); XCTAssertEqual(cat(83), 2)
+        XCTAssertEqual(cat(96), 3); XCTAssertEqual(cat(113), 4); XCTAssertEqual(cat(137), 5)
+    }
+    func testDistanceAndBearing() {
+        // Miami → Havana ≈ 229 miles, bearing roughly south-southwest
+        let d = Geo.distanceMiles(25.76, -80.19, 23.11, -82.37)
+        XCTAssertEqual(d, 229, accuracy: 5)
+        XCTAssertEqual(Compass.name(for: Geo.bearing(25.76, -80.19, 23.11, -82.37)), "SW")
+    }
+    func testNearbyFilterAndSummary() throws {
+        let storms = try HurricaneClient.parse(Data(json.utf8))
+        let tampa = Location(name: "Tampa", region: "FL", latitude: 27.95, longitude: -82.46)
+        let near = HurricaneClient.nearby(storms, to: tampa, radiusMiles: 500)
+        XCTAssertEqual(near.map(\.storm.name), ["Milton"])   // Eugene is thousands of miles away
+        let text = near[0].summary(locationName: "Tampa", units: .imperial)
+        XCTAssertTrue(text.hasPrefix("Hurricane Milton (Cat 3, 115 mph) is "), text)
+        XCTAssertTrue(text.contains("of Tampa, moving E at 12 mph."), text)
+        XCTAssertTrue(HurricaneClient.nearby(storms, to: tampa, radiusMiles: 50).isEmpty)
+    }
+    func testStageKeyChangesOnUpgrade() {
+        var s = TropicalStorm(id: "al1", name: "A", classification: "HU", windKt: 70, latitude: 0, longitude: 0)
+        let k1 = s.stageKey; s.windKt = 100
+        XCTAssertNotEqual(k1, s.stageKey)
+    }
+    func testLiveFeedReachable() async throws {
+        do { _ = try await HurricaneClient().fetch() } catch { throw XCTSkip("offline: \(error)") }
+    }
+}
+
+final class TornadoAlertTests: XCTestCase {
+    func alert(_ event: String) -> SevereAlert {
+        SevereAlert(id: "x", event: event, headline: "h", severity: .severe, expires: nil)
+    }
+    func testClassification() {
+        XCTAssertTrue(alert("Tornado Warning").isTornadoWarning)
+        XCTAssertTrue(alert("Tornado Watch").isTornadoWatch)
+        XCTAssertFalse(alert("Tornado Watch").isTornadoWarning)
+        XCTAssertFalse(alert("Flood Warning").isTornado)
+        XCTAssertTrue(alert("Tornado Warning").tornadoAdvice.hasPrefix("Take shelter now"))
+        XCTAssertTrue(alert("Tornado Watch").tornadoAdvice.contains("favorable"))
+    }
+}

@@ -72,3 +72,9 @@ Opt-in daily notification at a user-chosen time (default 7:30 AM): conditions, h
 
 ## Weekly summary
 Opt-in notification on a chosen weekday/time (default Sunday 6 PM): temperature ranges, umbrella days, snow days, warmest/coldest day for the next 7 days. Same scheduling model as the morning summary. The forecast is now fetched for 14 days (so a summary several days out still has a full week); the popover shows 7.
+
+## Tornado alerts
+Opt-in. Notifies once for each NWS Tornado Watch/Warning at the selected US location with plain shelter advice. Alerts are polled every 5 minutes while tornado or severe alerts are enabled (the forecast refresh stays at the chosen interval).
+
+## Hurricane tracker
+Opt-in. Reads the National Hurricane Center active-storms feed (Atlantic + East/Central Pacific). Storms within a configurable radius (default 500 mi) appear as a popover banner; with the toggle on, a notification fires when a storm first enters the radius and again when it strengthens (e.g. tropical storm to hurricane, or to a higher category). The feed is empty out of season.

@@ -20,6 +20,17 @@ public struct SevereAlert: Sendable, Equatable, Identifiable {
     public var headline: String
     public var severity: AlertSeverity
     public var expires: Date?
+
+    public var isTornado: Bool { event.localizedCaseInsensitiveContains("tornado") }
+    public var isTornadoWarning: Bool { isTornado && event.localizedCaseInsensitiveContains("warning") }
+    public var isTornadoWatch: Bool { isTornado && event.localizedCaseInsensitiveContains("watch") }
+
+    /// Notification wording for tornado alerts.
+    public var tornadoAdvice: String {
+        if isTornadoWarning { return "Take shelter now — go to the lowest floor, an interior room away from windows." }
+        if isTornadoWatch { return "Conditions are favorable for tornadoes. Stay alert and know where you'd shelter." }
+        return "Follow local guidance."
+    }
 }
 
 struct NWSResponse: Decodable {
