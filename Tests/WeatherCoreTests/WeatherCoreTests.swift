@@ -203,3 +203,39 @@ final class WindAlertTests: XCTestCase {
         XCTAssertTrue(a.body(timeZone: TimeZone(secondsFromGMT: 0)!).contains("40 mph"))
     }
 }
+
+
+final class MorningSummaryTests: XCTestCase {
+    // 2026-12-11 00:00 UTC; calendar tz = UTC
+    let day0 = Date(timeIntervalSince1970: 1_796_947_200)
+
+    func snap() -> WeatherSnapshot {
+        let hours = (0..<48).map { i in
+            HourPoint(time: day0.addingTimeInterval(Double(i) * 3600), temperature: 40, feelsLike: 40,
+                      precipProbability: i == 33 ? 70 : 0, weatherCode: 3, isDay: true)
+        }
+        let days = [0, 1].map { d in
+            DayPoint(date: day0.addingTimeInterval(Double(d) * 86400), high: 55, low: 32, precipProbability: 70,
+                     weatherCode: 3, windMax: 10, sunrise: nil, sunset: nil)
+        }
+        let cur = CurrentConditions(temperature: 40, feelsLike: 40, humidity: 50, windSpeed: 5, windGust: 8,
+                                    windDirection: 0, weatherCode: 3, isDay: true, precipitation: 0)
+        return WeatherSnapshot(current: cur, hours: hours, days: days, units: .imperial,
+                               timeZone: TimeZone(secondsFromGMT: 0)!, fetchedAt: day0)
+    }
+
+    func testTodaySummaryIsDry() throws {
+        let s = try XCTUnwrap(snap().morningSummary(for: day0.addingTimeInterval(7.5 * 3600), locationName: "St. Louis"))
+        XCTAssertEqual(s.title, "Good morning — St. Louis")
+        XCTAssertTrue(s.body.contains("High 55°F, low 32°F"))
+        XCTAssertTrue(s.body.contains("Wear: Heavy jacket"))
+        XCTAssertTrue(s.body.contains("No umbrella needed"))
+    }
+    func testTomorrowSummaryUsesTomorrowsRain() throws {
+        let s = try XCTUnwrap(snap().morningSummary(for: day0.addingTimeInterval((24 + 7.5) * 3600), locationName: "X"))
+        XCTAssertTrue(s.body.contains("Take an umbrella"), s.body)
+    }
+    func testOutsideForecastReturnsNil() {
+        XCTAssertNil(snap().morningSummary(for: day0.addingTimeInterval(10 * 86400), locationName: "X"))
+    }
+}

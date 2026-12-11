@@ -269,6 +269,15 @@ struct SettingsPane: View {
                 Text("Same as app").tag("app"); Text("°F").tag(Units.imperial.rawValue); Text("°C").tag(Units.metric.rawValue)
             }.disabled(!store.showMenuBarTemp)
             Toggle("Show temperature in menu bar", isOn: Binding(get: { store.showMenuBarTemp }, set: { store.showMenuBarTemp = $0 }))
+            Toggle("Daily morning summary", isOn: Binding(get: { store.morningSummary }, set: { store.morningSummary = $0 }))
+            if store.morningSummary {
+                DatePicker("Send at", selection: Binding(
+                    get: { Calendar.current.date(bySettingHour: store.morningSummaryMinutes / 60,
+                                                 minute: store.morningSummaryMinutes % 60, second: 0, of: Date()) ?? Date() },
+                    set: { let c = Calendar.current.dateComponents([.hour, .minute], from: $0)
+                           store.morningSummaryMinutes = (c.hour ?? 7) * 60 + (c.minute ?? 30) }),
+                    displayedComponents: .hourAndMinute)
+            }
             Toggle("Rain alerts (notify when rain is likely soon)", isOn: Binding(get: { store.rainAlerts }, set: { store.rainAlerts = $0 }))
             Toggle("Wind alerts (notify when gusts are strong)", isOn: Binding(get: { store.windAlerts }, set: { store.windAlerts = $0 }))
             if store.windAlerts {

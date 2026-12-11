@@ -13,7 +13,7 @@ final class WeatherStore: ObservableObject {
     @Published var errorMessage: String?
 
     @Published var alerts: [SevereAlert] = []
-    @Published var advisor = DressAdvisor() { didSet { persistAdvisor() } }
+    @Published var advisor = DressAdvisor() { didSet { persistAdvisor(); scheduleMorningSummary() } }
 
     @Published var searchResults: [Location] = []
     @Published var searchError: String?
@@ -28,6 +28,13 @@ final class WeatherStore: ObservableObject {
     @AppStorage("windAlerts") var windAlerts = false { didSet { objectWillChange.send(); if windAlerts { requestNotificationAccess() } } }
     /// Gust threshold in mph (shown in the user's units in Settings).
     @AppStorage("windAlertMph") var windAlertMph = 30.0 { didSet { objectWillChange.send() } }
+    @AppStorage("morningSummary") var morningSummary = false {
+        didSet { objectWillChange.send(); if morningSummary { requestNotificationAccess() }; scheduleMorningSummary() }
+    }
+    /// Minutes after midnight, local time. Default 7:30 AM.
+    @AppStorage("morningSummaryMinutes") var morningSummaryMinutes = 450 {
+        didSet { objectWillChange.send(); scheduleMorningSummary() }
+    }
     @AppStorage("showMenuBarTemp") var showMenuBarTemp = true { didSet { objectWillChange.send() } }
 
     var units: Units { Units(rawValue: unitsRaw) ?? .imperial }
@@ -85,6 +92,7 @@ final class WeatherStore: ObservableObject {
             snapshot = s; errorMessage = nil
             maybeNotifyRain(s, location: loc)
             maybeNotifyWind(s, location: loc)
+            scheduleMorningSummary()
             await refreshAlerts(for: loc)
         } catch {
             errorMessage = (error as? URLError)?.code == .notConnectedToInternet
@@ -98,7 +106,7 @@ final class WeatherStore: ObservableObject {
 
     private func requestNotificationAccess() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { [weak self] granted, _ in
-            if !granted { Task { @MainActor in self?.rainAlerts = false; self?.severeAlerts = false; self?.windAlerts = false } }
+            if !granted { Task { @MainActor in self?.rainAlerts = false; self?.severeAlerts = false; self?.windAlerts = false; self?.morningSummary = false } }
         }
     }
 
@@ -129,6 +137,30 @@ final class WeatherStore: ObservableObject {
         content.sound = .default
         UNUserNotificationCenter.current().add(
             UNNotificationRequest(identifier: "wind-alert", content: content, trigger: nil))
+    }
+
+    // MARK: Morning summary
+
+    /// (Re)schedules the next morning summary using the latest forecast. Called after every refresh,
+    /// so the delivered text is at most one refresh interval old even if the app is asleep at fire time.
+    func scheduleMorningSummary() {
+        let center = UNUserNotificationCenter.current()
+        let id = "morning-summary"
+        center.removePendingNotificationRequests(withIdentifiers: [id])
+        guard morningSummary, let s = snapshot, let loc = selected else { return }
+
+        let cal = Calendar.current
+        var comps = DateComponents(hour: morningSummaryMinutes / 60, minute: morningSummaryMinutes % 60)
+        guard let fire = cal.nextDate(after: Date(), matching: comps, matchingPolicy: .nextTime),
+              let summary = s.morningSummary(for: fire, locationName: loc.name, advisor: advisor) else { return }
+
+        comps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: fire)
+        let content = UNMutableNotificationContent()
+        content.title = summary.title
+        content.body = summary.body
+        content.sound = .default
+        center.add(UNNotificationRequest(identifier: id, content: content,
+                                         trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false))) { _ in }
     }
 
     /// Posts a sample notification; asks for permission first if needed. Returns a status message.

@@ -37,3 +37,4 @@ Legend: [ ] todo, [x] done. Milestone refs in MILESTONES.md.
 - [x] T22 "Send test notification" button in Settings
 - [x] T23 Menu bar unit setting (same as app / °F / °C), letter shown when it differs
 - [x] T24 Wind alert notification (opt-in; gusts >= threshold within 3h; threshold editable; once per 6h)
+- [x] T25 Daily morning summary notification (opt-in, time picker, rescheduled after every refresh)

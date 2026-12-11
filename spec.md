@@ -66,3 +66,6 @@ US only, via api.weather.gov (free, no key). Active alerts for the selected loca
 
 ## Wind alerts
 Opt-in toggle in Settings with an editable gust threshold (default 30 mph). After each refresh, if any of the next 3 hours has forecast gusts at or above the threshold, a notification is posted (max one per 6 hours).
+
+## Morning summary
+Opt-in daily notification at a user-chosen time (default 7:30 AM): conditions, high/low, what to wear, umbrella advice. Scheduled as a local calendar notification and rebuilt from the latest forecast after every refresh, so it still delivers if the app is asleep; text is at most one refresh interval old.
