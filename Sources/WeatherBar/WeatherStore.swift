@@ -119,6 +119,17 @@ final class WeatherStore: ObservableObject {
         }
     }
 
+    /// Hover text for the menu bar item: conditions plus today's dress/umbrella advice.
+    var tooltip: String {
+        guard let s = snapshot, let loc = selected else { return "WeatherBar" }
+        let a = s.advice(advisor: advisor)
+        var lines = ["\(loc.name): \(Int(s.current.temperature.rounded()))\(s.units.tempUnit), \(s.current.condition.text)",
+                     "Wear: \(a.level.title)"]
+        if !a.accessories.isEmpty { lines[1] += " — " + a.accessories.joined(separator: ", ") }
+        lines.append(a.umbrellaText)
+        return lines.joined(separator: "\n")
+    }
+
     var menuBarTitle: String {
         guard showMenuBarTemp, let s = snapshot else { return "" }
         return "\(Int(s.current.temperature.rounded()))°"
