@@ -270,6 +270,17 @@ struct SettingsPane: View {
             }.disabled(!store.showMenuBarTemp)
             Toggle("Show temperature in menu bar", isOn: Binding(get: { store.showMenuBarTemp }, set: { store.showMenuBarTemp = $0 }))
             Toggle("Rain alerts (notify when rain is likely soon)", isOn: Binding(get: { store.rainAlerts }, set: { store.rainAlerts = $0 }))
+            Toggle("Wind alerts (notify when gusts are strong)", isOn: Binding(get: { store.windAlerts }, set: { store.windAlerts = $0 }))
+            if store.windAlerts {
+                let imperial = store.units == .imperial
+                let shown = Binding<Double>(
+                    get: { imperial ? store.windAlertMph : (store.windAlertMph * 1.609344).rounded() },
+                    set: { store.windAlertMph = imperial ? $0 : $0 / 1.609344 })
+                Stepper(value: shown, in: (imperial ? 15 : 25)...(imperial ? 80 : 130), step: 5) {
+                    HStack { Text("Alert at gusts of"); Spacer()
+                        Text("\(Int(shown.wrappedValue)) \(store.units.speedUnit)").monospacedDigit().foregroundStyle(.secondary) }
+                }
+            }
             Toggle("Severe weather alerts (US only)", isOn: Binding(get: { store.severeAlerts }, set: { store.severeAlerts = $0 }))
             TestNotificationRow()
             Toggle("Launch at login", isOn: Binding(get: { store.launchAtLogin }, set: { store.launchAtLogin = $0 }))

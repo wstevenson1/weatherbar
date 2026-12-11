@@ -48,6 +48,8 @@ public struct HourPoint: Sendable, Identifiable {
     public var precipProbability: Double
     public var weatherCode: Int
     public var isDay: Bool
+    /// Gust speed in the snapshot's units (mph or km/h).
+    public var windGust: Double = 0
     public var id: Date { time }
     public var condition: WeatherCondition { WeatherCondition(code: weatherCode) }
 }

@@ -27,9 +27,9 @@ struct ForecastResponse: Decodable {
     }
     struct Hourly: Decodable {
         let time: [String]
-        let temp: [Double?], apparent: [Double?], prob: [Double?], code: [Int?], isDay: [Int?]
+        let temp: [Double?], apparent: [Double?], prob: [Double?], code: [Int?], isDay: [Int?], gust: [Double?]?
         enum CodingKeys: String, CodingKey {
-            case time, temp = "temperature_2m", apparent = "apparent_temperature"
+            case time, temp = "temperature_2m", apparent = "apparent_temperature", gust = "wind_gusts_10m"
             case prob = "precipitation_probability", code = "weather_code", isDay = "is_day"
         }
     }
@@ -59,7 +59,7 @@ public struct OpenMeteoClient: Sendable {
             .init(name: "latitude", value: String(loc.latitude)),
             .init(name: "longitude", value: String(loc.longitude)),
             .init(name: "current", value: "temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m,is_day"),
-            .init(name: "hourly", value: "temperature_2m,apparent_temperature,precipitation_probability,weather_code,is_day"),
+            .init(name: "hourly", value: "temperature_2m,apparent_temperature,precipitation_probability,weather_code,is_day,wind_gusts_10m"),
             .init(name: "daily", value: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max,sunrise,sunset"),
             .init(name: "temperature_unit", value: units.apiTemp),
             .init(name: "wind_speed_unit", value: units.apiWind),
@@ -91,7 +91,8 @@ public struct OpenMeteoClient: Sendable {
             guard let t = dt.date(from: h.time[i]), let temp = h.temp[i] else { continue }
             hours.append(HourPoint(time: t, temperature: temp, feelsLike: h.apparent[i] ?? temp,
                                    precipProbability: h.prob[i] ?? 0, weatherCode: h.code[i] ?? 0,
-                                   isDay: (h.isDay[i] ?? 1) == 1))
+                                   isDay: (h.isDay[i] ?? 1) == 1,
+                                   windGust: (h.gust?[i] ?? nil) ?? 0))
         }
         let dd = r.daily
         var days: [DayPoint] = []

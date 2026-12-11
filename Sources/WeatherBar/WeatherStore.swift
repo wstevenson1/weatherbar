@@ -25,6 +25,9 @@ final class WeatherStore: ObservableObject {
     @AppStorage("severeAlerts") var severeAlerts = false { didSet { objectWillChange.send(); if severeAlerts { requestNotificationAccess() } } }
     /// "app" follows the main units; "imperial" / "metric" force °F / °C in the menu bar only.
     @AppStorage("menuBarUnit") var menuBarUnitRaw = "app" { didSet { objectWillChange.send() } }
+    @AppStorage("windAlerts") var windAlerts = false { didSet { objectWillChange.send(); if windAlerts { requestNotificationAccess() } } }
+    /// Gust threshold in mph (shown in the user's units in Settings).
+    @AppStorage("windAlertMph") var windAlertMph = 30.0 { didSet { objectWillChange.send() } }
     @AppStorage("showMenuBarTemp") var showMenuBarTemp = true { didSet { objectWillChange.send() } }
 
     var units: Units { Units(rawValue: unitsRaw) ?? .imperial }
@@ -81,6 +84,7 @@ final class WeatherStore: ObservableObject {
             guard loc.id == selected?.id else { return }
             snapshot = s; errorMessage = nil
             maybeNotifyRain(s, location: loc)
+            maybeNotifyWind(s, location: loc)
             await refreshAlerts(for: loc)
         } catch {
             errorMessage = (error as? URLError)?.code == .notConnectedToInternet
@@ -94,7 +98,7 @@ final class WeatherStore: ObservableObject {
 
     private func requestNotificationAccess() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { [weak self] granted, _ in
-            if !granted { Task { @MainActor in self?.rainAlerts = false; self?.severeAlerts = false } }
+            if !granted { Task { @MainActor in self?.rainAlerts = false; self?.severeAlerts = false; self?.windAlerts = false } }
         }
     }
 
@@ -111,6 +115,20 @@ final class WeatherStore: ObservableObject {
         content.sound = .default
         UNUserNotificationCenter.current().add(
             UNNotificationRequest(identifier: "rain-alert", content: content, trigger: nil))
+    }
+
+    private func maybeNotifyWind(_ s: WeatherSnapshot, location: Location) {
+        guard windAlerts, let alert = s.windAlert(thresholdMph: windAlertMph) else { return }
+        let key = "lastWindAlert"
+        if let last = UserDefaults.standard.object(forKey: key) as? Date,
+           Date().timeIntervalSince(last) < Self.renotifyInterval { return }
+        UserDefaults.standard.set(Date(), forKey: key)
+        let content = UNMutableNotificationContent()
+        content.title = "High winds in \(location.name)"
+        content.body = alert.body(timeZone: s.timeZone)
+        content.sound = .default
+        UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: "wind-alert", content: content, trigger: nil))
     }
 
     /// Posts a sample notification; asks for permission first if needed. Returns a status message.

@@ -104,6 +104,7 @@ final class LiveTests: XCTestCase {
         let snap = try await OpenMeteoClient().fetch(loc, units: .imperial)
         XCTAssertEqual(snap.days.count, 7)
         XCTAssertGreaterThanOrEqual(snap.hours.count, 24)
+        XCTAssertTrue(snap.hours.contains { $0.windGust > 0 }, "hourly gusts should be populated")
         print("LIVE:", loc.displayName, snap.current.temperature, snap.current.condition.text, snap.advice())
     }
     func testLiveCity() async throws {
@@ -168,5 +169,37 @@ final class SevereAlertTests: XCTestCase {
         // Outside the US returns no alerts rather than an error.
         let paris = try await SevereAlertClient().fetch(for: Location(name: "Paris", latitude: 48.85, longitude: 2.35))
         XCTAssertTrue(paris.isEmpty)
+    }
+}
+
+
+final class WindAlertTests: XCTestCase {
+    let t0 = Date(timeIntervalSince1970: 1_799_996_400)
+    func snap(_ gusts: [Double], units: Units = .imperial) -> WeatherSnapshot {
+        let hours = gusts.enumerated().map { i, g in
+            HourPoint(time: t0.addingTimeInterval(Double(i) * 3600), temperature: 50, feelsLike: 50,
+                      precipProbability: 0, weatherCode: 3, isDay: true, windGust: g)
+        }
+        let cur = CurrentConditions(temperature: 50, feelsLike: 50, humidity: 50, windSpeed: 5, windGust: 8,
+                                    windDirection: 0, weatherCode: 3, isDay: true, precipitation: 0)
+        return WeatherSnapshot(current: cur, hours: hours, days: [], units: units,
+                               timeZone: TimeZone(secondsFromGMT: 0)!, fetchedAt: t0)
+    }
+    func testNoAlertBelowThreshold() { XCTAssertNil(snap([10, 20, 29, 15]).windAlert(now: t0, thresholdMph: 30)) }
+    func testPeakAndFirstHour() {
+        let a = snap([10, 32, 45, 20]).windAlert(now: t0, thresholdMph: 30)
+        XCTAssertEqual(a?.gust, 45)
+        XCTAssertEqual(a?.start, t0.addingTimeInterval(3600))
+        XCTAssertEqual(a?.startsNow, false)
+    }
+    func testBeyondLookaheadIgnored() { XCTAssertNil(snap([0, 0, 0, 0, 60]).windAlert(now: t0, thresholdMph: 30)) }
+    func testMetricThresholdConversion() {
+        // 50 km/h ≈ 31 mph ≥ 30 mph
+        XCTAssertNotNil(snap([50], units: .metric).windAlert(now: t0, thresholdMph: 30))
+        XCTAssertNil(snap([40], units: .metric).windAlert(now: t0, thresholdMph: 30))
+    }
+    func testBody() {
+        let a = snap([40]).windAlert(now: t0, thresholdMph: 30)!
+        XCTAssertTrue(a.body(timeZone: TimeZone(secondsFromGMT: 0)!).contains("40 mph"))
     }
 }
