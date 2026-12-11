@@ -44,3 +44,4 @@ Legend: [ ] todo, [x] done. Milestone refs in MILESTONES.md.
 - [x] T29 Winter storm alerts (NWS winter storm/blizzard/ice storm/extreme cold watches & warnings; advice per type)
 - [x] T30 Heat alerts (NWS heat advisories/watches/warnings incl. excessive/extreme heat; advice per level)
 - [x] T31 Air quality / wildfire smoke alerts (Open-Meteo AQ, US AQI, popover banner, threshold picker)
+- [x] T32 UV index alerts (hourly + daily UV from Open-Meteo, daily peak shown in header, once-a-day notification with threshold picker)

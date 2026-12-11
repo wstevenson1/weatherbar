@@ -65,6 +65,9 @@ final class WeatherStore: ObservableObject {
     }
     /// US AQI at which the banner/notification appears: 101 (sensitive groups), 151 (unhealthy), 201 (very unhealthy).
     @AppStorage("airQualityThreshold") var airQualityThreshold = 101 { didSet { objectWillChange.send() } }
+    @AppStorage("uvAlerts") var uvAlerts = false { didSet { objectWillChange.send(); if uvAlerts { requestNotificationAccess() } } }
+    /// UV index at which to alert: 3 moderate, 6 high, 8 very high, 11 extreme.
+    @AppStorage("uvThreshold") var uvThreshold = 6 { didSet { objectWillChange.send() } }
     @AppStorage("hurricaneAlerts") var hurricaneAlerts = false { didSet { objectWillChange.send(); if hurricaneAlerts { requestNotificationAccess() } } }
     /// Notify/show storms within this many miles (shown in the user's units in Settings).
     @AppStorage("hurricaneRadiusMiles") var hurricaneRadiusMiles = 500.0 { didSet { objectWillChange.send(); Task { await refreshStorms() } } }
@@ -131,6 +134,7 @@ final class WeatherStore: ObservableObject {
             maybeNotifyWind(s, location: loc)
             scheduleMorningSummary()
             scheduleWeeklySummary()
+            maybeNotifyUV(s, location: loc)
             await refreshAlerts(for: loc)
             await refreshStorms()
             await refreshAirQuality(for: loc)
@@ -146,7 +150,7 @@ final class WeatherStore: ObservableObject {
 
     private func requestNotificationAccess() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { [weak self] granted, _ in
-            if !granted { Task { @MainActor in self?.rainAlerts = false; self?.severeAlerts = false; self?.windAlerts = false; self?.morningSummary = false; self?.weeklySummary = false; self?.tornadoAlerts = false; self?.floodAlerts = false; self?.winterAlerts = false; self?.heatAlerts = false; self?.airQualityAlerts = false; self?.hurricaneAlerts = false } }
+            if !granted { Task { @MainActor in self?.rainAlerts = false; self?.severeAlerts = false; self?.windAlerts = false; self?.morningSummary = false; self?.weeklySummary = false; self?.tornadoAlerts = false; self?.floodAlerts = false; self?.winterAlerts = false; self?.heatAlerts = false; self?.airQualityAlerts = false; self?.uvAlerts = false; self?.hurricaneAlerts = false } }
         }
     }
 
@@ -297,6 +301,23 @@ final class WeatherStore: ObservableObject {
                 await self.refreshAlerts(for: loc)
             }
         }
+    }
+
+    // MARK: UV index
+
+    /// One notification per local day, while that day's UV peak is still ahead.
+    private func maybeNotifyUV(_ s: WeatherSnapshot, location: Location) {
+        guard uvAlerts, let alert = s.uvAlert(threshold: Double(uvThreshold)) else { return }
+        let key = "lastUVAlertDay"
+        let today = s.dayKey()
+        guard UserDefaults.standard.string(forKey: key) != today else { return }
+        UserDefaults.standard.set(today, forKey: key)
+        let content = UNMutableNotificationContent()
+        content.title = "☀️ \(alert.category.title) UV today in \(location.name)"
+        content.body = alert.body(timeZone: s.timeZone)
+        content.sound = .default
+        UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: "uv-alert", content: content, trigger: nil))
     }
 
     // MARK: Air quality / wildfire smoke

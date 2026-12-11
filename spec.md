@@ -90,3 +90,6 @@ Opt-in. Notifies once for each NWS heat advisory, watch or warning (including Ex
 
 ## Air quality & wildfire smoke alerts
 Opt-in, worldwide (not US-only). Uses the Open-Meteo air quality API (US AQI, per-pollutant sub-indices). A popover banner appears whenever the current or next-6-hours AQI reaches the chosen level (101 / 151 / 201); with the toggle on, a notification is sent at the start of an episode and again if it worsens to a higher category, at most once per 12 hours otherwise. When fine particles (PM2.5) drive the AQI the alert is titled "Smoky air" (often wildfire smoke); ozone and dust are labelled as such. The data is model-based and cannot confirm that smoke is the source.
+
+## UV index alerts
+Opt-in, worldwide. The forecast now includes hourly UV and the daily peak, shown in the popover header. With the toggle on, one notification is sent per local day when the rest of today still has a UV peak at or above the chosen level (3/6/8/11), e.g. "UV index peaks at 10 (Very High) around 12 PM", with sun-protection advice. Nothing is sent once the peak has passed.

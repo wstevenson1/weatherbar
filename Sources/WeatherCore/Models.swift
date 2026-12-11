@@ -50,6 +50,7 @@ public struct HourPoint: Sendable, Identifiable {
     public var isDay: Bool
     /// Gust speed in the snapshot's units (mph or km/h).
     public var windGust: Double = 0
+    public var uvIndex: Double = 0
     public var id: Date { time }
     public var condition: WeatherCondition { WeatherCondition(code: weatherCode) }
 }
@@ -63,6 +64,7 @@ public struct DayPoint: Sendable, Identifiable {
     public var windMax: Double
     public var sunrise: Date?
     public var sunset: Date?
+    public var uvIndexMax: Double = 0
     public var id: Date { date }
     public var condition: WeatherCondition { WeatherCondition(code: weatherCode) }
 }

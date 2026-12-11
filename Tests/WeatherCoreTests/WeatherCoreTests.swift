@@ -105,6 +105,7 @@ final class LiveTests: XCTestCase {
         XCTAssertEqual(snap.days.count, 14)
         XCTAssertGreaterThanOrEqual(snap.hours.count, 24)
         XCTAssertTrue(snap.hours.contains { $0.windGust > 0 }, "hourly gusts should be populated")
+        XCTAssertEqual(snap.days.count, 14); XCTAssertTrue(snap.days.contains { $0.uvIndexMax > 0 }, "daily UV should be populated")
         print("LIVE:", loc.displayName, snap.current.temperature, snap.current.condition.text, snap.advice())
     }
     func testLiveCity() async throws {
@@ -473,5 +474,54 @@ final class AirQualityTests: XCTestCase {
         let s: AirQualitySnapshot
         do { s = try await AirQualityClient().fetch(for: l) } catch { throw XCTSkip("offline: \(error)") }
         XCTAssertGreaterThan(s.current.aqi, 0); XCTAssertFalse(s.hours.isEmpty)
+    }
+}
+
+
+final class UVAlertTests: XCTestCase {
+    // 2026-07-01 00:00 UTC, calendar tz = UTC
+    let day0 = Date(timeIntervalSince1970: 1_782_864_000)
+    func snap(uv: [Double]) -> WeatherSnapshot {   // 24 hourly values for one day
+        let hours = uv.enumerated().map { i, v in
+            HourPoint(time: day0.addingTimeInterval(Double(i) * 3600), temperature: 80, feelsLike: 80,
+                      precipProbability: 0, weatherCode: 0, isDay: true, windGust: 0, uvIndex: v)
+        }
+        let cur = CurrentConditions(temperature: 80, feelsLike: 80, humidity: 50, windSpeed: 5, windGust: 8,
+                                    windDirection: 0, weatherCode: 0, isDay: true, precipitation: 0)
+        return WeatherSnapshot(current: cur, hours: hours, days: [], units: .imperial,
+                               timeZone: TimeZone(secondsFromGMT: 0)!, fetchedAt: day0)
+    }
+    var summerDay: [Double] { (0..<24).map { h in h < 6 || h > 19 ? 0 : [1, 2, 4, 6, 8, 9, 10, 9, 8, 6, 4, 2, 1, 0][h - 6] } }
+
+    func testCategories() {
+        XCTAssertEqual(UVCategory(index: 2.9), .low);  XCTAssertEqual(UVCategory(index: 3), .moderate)
+        XCTAssertEqual(UVCategory(index: 6), .high);   XCTAssertEqual(UVCategory(index: 8), .veryHigh)
+        XCTAssertEqual(UVCategory(index: 11), .extreme)
+    }
+    func testMorningAlertFindsPeak() throws {
+        let a = try XCTUnwrap(snap(uv: summerDay).uvAlert(now: day0.addingTimeInterval(8 * 3600), threshold: 6))
+        XCTAssertEqual(a.peak, 10)
+        XCTAssertEqual(a.peakTime, day0.addingTimeInterval(12 * 3600))
+        XCTAssertEqual(a.category, .veryHigh)
+        let body = a.body(timeZone: TimeZone(secondsFromGMT: 0)!).replacingOccurrences(of: "\u{202F}", with: " ")
+        XCTAssertTrue(body.contains("peaks at 10 (Very High) around 12 PM"), body)
+    }
+    func testNoAlertAfterPeakHasPassed() {
+        XCTAssertNil(snap(uv: summerDay).uvAlert(now: day0.addingTimeInterval(17 * 3600), threshold: 6))
+    }
+    func testThresholdAndWinterDay() {
+        XCTAssertNil(snap(uv: summerDay).uvAlert(now: day0.addingTimeInterval(8 * 3600), threshold: 11))
+        XCTAssertNil(snap(uv: (0..<24).map { _ in 1 }).uvAlert(now: day0, threshold: 3))
+    }
+    func testDayKeyAndParse() throws {
+        XCTAssertEqual(snap(uv: []).dayKey(for: day0.addingTimeInterval(5 * 3600)), "2026-07-01")
+        let json = """
+        {"utc_offset_seconds":0,
+         "current":{"temperature_2m":80,"apparent_temperature":80,"relative_humidity_2m":50,"precipitation":0,"weather_code":0,"wind_speed_10m":5,"wind_gusts_10m":8,"wind_direction_10m":0,"is_day":1},
+         "hourly":{"time":["2026-07-01T12:00"],"temperature_2m":[80],"apparent_temperature":[80],"precipitation_probability":[0],"weather_code":[0],"is_day":[1],"wind_gusts_10m":[8],"uv_index":[9.5]},
+         "daily":{"time":["2026-07-01"],"weather_code":[0],"temperature_2m_max":[85],"temperature_2m_min":[65],"precipitation_probability_max":[0],"wind_speed_10m_max":[8],"sunrise":["2026-07-01T05:30"],"sunset":["2026-07-01T20:30"],"uv_index_max":[9.5]}}
+        """
+        let s = try OpenMeteoClient.parse(Data(json.utf8), units: .imperial)
+        XCTAssertEqual(s.hours[0].uvIndex, 9.5); XCTAssertEqual(s.days[0].uvIndexMax, 9.5)
     }
 }

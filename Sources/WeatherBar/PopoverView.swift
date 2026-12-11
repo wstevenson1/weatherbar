@@ -80,6 +80,9 @@ struct HeaderView: View {
                     stat("PRECIP", "\(Int((snap.days.first?.precipProbability ?? 0).rounded()))%", Theme.rain)
                     stat("WIND", "\(Int(c.windSpeed.rounded())) (\(Int(c.windGust.rounded()))) \(c.windCompass)", .white)
                     stat("HUMIDITY", "\(Int(c.humidity.rounded()))%", .white)
+                    if let uv = snap.days.first?.uvIndexMax, uv > 0 {
+                        stat("UV PEAK", "\(Int(uv.rounded())) \(UVCategory(index: uv).title)", Theme.uv(uv))
+                    }
                 }.font(.system(size: 12, weight: .semibold))
             }
             Text(c.condition.text + (c.isDay ? " today" : " tonight")).font(.title3.weight(.bold))
@@ -314,6 +317,13 @@ struct SettingsPane: View {
                 Text("Unhealthy (AQI 151+)").tag(151)
                 Text("Very unhealthy (AQI 201+)").tag(201)
             }
+            Toggle("UV index alerts (once a day when UV is high)", isOn: Binding(get: { store.uvAlerts }, set: { store.uvAlerts = $0 }))
+            if store.uvAlerts {
+                Picker("Alert when UV reaches", selection: Binding(get: { store.uvThreshold }, set: { store.uvThreshold = $0 })) {
+                    Text("Moderate (3)").tag(3); Text("High (6)").tag(6)
+                    Text("Very high (8)").tag(8); Text("Extreme (11)").tag(11)
+                }
+            }
             Toggle("Hurricane tracker (notify when a storm is near)", isOn: Binding(get: { store.hurricaneAlerts }, set: { store.hurricaneAlerts = $0 }))
             if store.hurricaneAlerts {
                 let imperial = store.units == .imperial
@@ -400,6 +410,16 @@ enum Theme {
         case .lightJacket: return Color(red: 0.55, green: 0.90, blue: 0.55)
         case .heavyJacket: return Color(red: 0.40, green: 0.75, blue: 1.0)
         case .winterCoat: return Color(red: 0.70, green: 0.65, blue: 1.0)
+        }
+    }
+
+    static func uv(_ index: Double) -> Color {
+        switch UVCategory(index: index) {
+        case .low: return Color(red: 0.55, green: 0.90, blue: 0.55)
+        case .moderate: return Color(red: 1.0, green: 0.88, blue: 0.40)
+        case .high: return Color(red: 1.0, green: 0.65, blue: 0.30)
+        case .veryHigh: return Color(red: 1.0, green: 0.42, blue: 0.35)
+        case .extreme: return Color(red: 0.85, green: 0.55, blue: 1.0)
         }
     }
 
