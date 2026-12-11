@@ -99,3 +99,6 @@ Optional daily window (default 10 PM – 7 AM) during which notifications are he
 
 ## Freeze warning
 Opt-in. From 3 PM onward, one notification per evening when the forecast overnight low (through 9 AM the next morning) is at or below 32°F/0°C (freeze) or optionally 36°F/2°C (frost), with advice about plants, pipes and pets.
+
+## Tomorrow preview
+Opt-in evening notification (default 8 PM) with tomorrow's conditions, high/low (noting a change of 5° or more versus today), what to wear and umbrella advice. Scheduled like the morning summary and rebuilt after every refresh. Not affected by quiet hours.

@@ -600,3 +600,49 @@ final class FreezeAlertTests: XCTestCase {
         XCTAssertTrue(a.body(timeZone: TimeZone(secondsFromGMT: 0)!).contains("-1°C"))
     }
 }
+
+
+final class TomorrowPreviewTests: XCTestCase {
+    let day0 = Date(timeIntervalSince1970: 1_796_947_200)   // 2026-12-11 00:00 UTC
+    func snap(todayHigh: Double, tomorrowHigh: Double, tomorrowRain: Double = 0, includeTomorrow: Bool = true) -> WeatherSnapshot {
+        let hours = (0..<48).map { i in
+            let tomorrow = i >= 24
+            return HourPoint(time: day0.addingTimeInterval(Double(i) * 3600),
+                             temperature: tomorrow ? tomorrowHigh - 10 : todayHigh - 10,
+                             feelsLike: tomorrow ? tomorrowHigh - 10 : todayHigh - 10,
+                             precipProbability: tomorrow && i == 33 ? tomorrowRain : 0, weatherCode: 3, isDay: true)
+        }
+        var days = [DayPoint(date: day0, high: todayHigh, low: todayHigh - 20, precipProbability: 0,
+                             weatherCode: 3, windMax: 5, sunrise: nil, sunset: nil)]
+        if includeTomorrow {
+            days.append(DayPoint(date: day0.addingTimeInterval(86400), high: tomorrowHigh, low: tomorrowHigh - 20,
+                                 precipProbability: tomorrowRain, weatherCode: tomorrowRain >= 40 ? 63 : 3,
+                                 windMax: 5, sunrise: nil, sunset: nil))
+        }
+        let cur = CurrentConditions(temperature: 40, feelsLike: 40, humidity: 50, windSpeed: 5, windGust: 8,
+                                    windDirection: 0, weatherCode: 3, isDay: true, precipitation: 0)
+        return WeatherSnapshot(current: cur, hours: hours, days: days, units: .imperial,
+                               timeZone: TimeZone(secondsFromGMT: 0)!, fetchedAt: day0)
+    }
+    let eight = 20.0 * 3600
+
+    func testColderAndRainy() throws {
+        let p = try XCTUnwrap(snap(todayHigh: 60, tomorrowHigh: 45, tomorrowRain: 70)
+            .tomorrowPreview(firedAt: day0.addingTimeInterval(eight), locationName: "St. Louis"))
+        XCTAssertEqual(p.title, "Tomorrow in St. Louis")
+        XCTAssertTrue(p.body.hasPrefix("Rain. High 45°F (15° colder than today), low 25°F."), p.body)
+        XCTAssertTrue(p.body.contains("Take an umbrella"), p.body)
+        XCTAssertTrue(p.body.contains("Wear:"), p.body)
+    }
+    func testWarmerAndSmallChangeOmitted() throws {
+        let warm = try XCTUnwrap(snap(todayHigh: 50, tomorrowHigh: 62).tomorrowPreview(firedAt: day0.addingTimeInterval(eight), locationName: "X"))
+        XCTAssertTrue(warm.body.contains("(12° warmer than today)"), warm.body)
+        let same = try XCTUnwrap(snap(todayHigh: 50, tomorrowHigh: 53).tomorrowPreview(firedAt: day0.addingTimeInterval(eight), locationName: "X"))
+        XCTAssertFalse(same.body.contains("than today"), same.body)
+        XCTAssertTrue(same.body.contains("No umbrella needed"), same.body)
+    }
+    func testMissingTomorrowReturnsNil() {
+        XCTAssertNil(snap(todayHigh: 50, tomorrowHigh: 50, includeTomorrow: false)
+            .tomorrowPreview(firedAt: day0.addingTimeInterval(eight), locationName: "X"))
+    }
+}

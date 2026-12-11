@@ -283,6 +283,10 @@ struct SettingsPane: View {
                            store.morningSummaryMinutes = (c.hour ?? 7) * 60 + (c.minute ?? 30) }),
                     displayedComponents: .hourAndMinute)
             }
+            Toggle("Tomorrow preview (evening)", isOn: Binding(get: { store.tomorrowPreview }, set: { store.tomorrowPreview = $0 }))
+            if store.tomorrowPreview {
+                minutesPicker("Send at", Binding(get: { store.tomorrowPreviewMinutes }, set: { store.tomorrowPreviewMinutes = $0 }))
+            }
             Toggle("Weekly forecast summary", isOn: Binding(get: { store.weeklySummary }, set: { store.weeklySummary = $0 }))
             if store.weeklySummary {
                 Picker("Day", selection: Binding(get: { store.weeklySummaryWeekday }, set: { store.weeklySummaryWeekday = $0 })) {

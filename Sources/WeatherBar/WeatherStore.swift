@@ -15,7 +15,7 @@ final class WeatherStore: ObservableObject {
     @Published var alerts: [SevereAlert] = []
     @Published var storms: [NearbyStorm] = []
     @Published var airQuality: AirQualitySnapshot?
-    @Published var advisor = DressAdvisor() { didSet { persistAdvisor(); scheduleMorningSummary(); scheduleWeeklySummary() } }
+    @Published var advisor = DressAdvisor() { didSet { persistAdvisor(); scheduleMorningSummary(); scheduleWeeklySummary(); scheduleTomorrowPreview() } }
 
     @Published var searchResults: [Location] = []
     @Published var searchError: String?
@@ -36,6 +36,13 @@ final class WeatherStore: ObservableObject {
     /// Minutes after midnight, local time. Default 7:30 AM.
     @AppStorage("morningSummaryMinutes") var morningSummaryMinutes = 450 {
         didSet { objectWillChange.send(); scheduleMorningSummary() }
+    }
+    @AppStorage("tomorrowPreview") var tomorrowPreview = false {
+        didSet { objectWillChange.send(); if tomorrowPreview { requestNotificationAccess() }; scheduleTomorrowPreview() }
+    }
+    /// Minutes after midnight, local time. Default 8:00 PM.
+    @AppStorage("tomorrowPreviewMinutes") var tomorrowPreviewMinutes = 1200 {
+        didSet { objectWillChange.send(); scheduleTomorrowPreview() }
     }
     @AppStorage("weeklySummary") var weeklySummary = false {
         didSet { objectWillChange.send(); if weeklySummary { requestNotificationAccess() }; scheduleWeeklySummary() }
@@ -140,6 +147,7 @@ final class WeatherStore: ObservableObject {
             maybeNotifyWind(s, location: loc)
             scheduleMorningSummary()
             scheduleWeeklySummary()
+            scheduleTomorrowPreview()
             maybeNotifyUV(s, location: loc)
             maybeNotifyFreeze(s, location: loc)
             await refreshAlerts(for: loc)
@@ -183,7 +191,7 @@ final class WeatherStore: ObservableObject {
 
     private func requestNotificationAccess() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { [weak self] granted, _ in
-            if !granted { Task { @MainActor in self?.rainAlerts = false; self?.severeAlerts = false; self?.windAlerts = false; self?.morningSummary = false; self?.weeklySummary = false; self?.tornadoAlerts = false; self?.floodAlerts = false; self?.winterAlerts = false; self?.heatAlerts = false; self?.airQualityAlerts = false; self?.uvAlerts = false; self?.freezeAlerts = false; self?.hurricaneAlerts = false } }
+            if !granted { Task { @MainActor in self?.rainAlerts = false; self?.severeAlerts = false; self?.windAlerts = false; self?.morningSummary = false; self?.weeklySummary = false; self?.tomorrowPreview = false; self?.tornadoAlerts = false; self?.floodAlerts = false; self?.winterAlerts = false; self?.heatAlerts = false; self?.airQualityAlerts = false; self?.uvAlerts = false; self?.freezeAlerts = false; self?.hurricaneAlerts = false } }
         }
     }
 
@@ -237,6 +245,29 @@ final class WeatherStore: ObservableObject {
         let content = UNMutableNotificationContent()
         content.title = summary.title
         content.body = summary.body
+        content.sound = .default
+        center.add(UNNotificationRequest(identifier: id, content: content,
+                                         trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false))) { _ in }
+    }
+
+    // MARK: Tomorrow preview
+
+    /// (Re)schedules the next evening preview from the latest forecast; see `scheduleMorningSummary`.
+    func scheduleTomorrowPreview() {
+        let center = UNUserNotificationCenter.current()
+        let id = "tomorrow-preview"
+        center.removePendingNotificationRequests(withIdentifiers: [id])
+        guard tomorrowPreview, let s = snapshot, let loc = selected else { return }
+
+        let cal = Calendar.current
+        var comps = DateComponents(hour: tomorrowPreviewMinutes / 60, minute: tomorrowPreviewMinutes % 60)
+        guard let fire = cal.nextDate(after: Date(), matching: comps, matchingPolicy: .nextTime),
+              let preview = s.tomorrowPreview(firedAt: fire, locationName: loc.name, advisor: advisor) else { return }
+
+        comps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: fire)
+        let content = UNMutableNotificationContent()
+        content.title = preview.title
+        content.body = preview.body
         content.sound = .default
         center.add(UNNotificationRequest(identifier: id, content: content,
                                          trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false))) { _ in }
