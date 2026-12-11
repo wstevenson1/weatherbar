@@ -93,3 +93,9 @@ Opt-in, worldwide (not US-only). Uses the Open-Meteo air quality API (US AQI, pe
 
 ## UV index alerts
 Opt-in, worldwide. The forecast now includes hourly UV and the daily peak, shown in the popover header. With the toggle on, one notification is sent per local day when the rest of today still has a UV peak at or above the chosen level (3/6/8/11), e.g. "UV index peaks at 10 (Very High) around 12 PM", with sun-protection advice. Nothing is sent once the peak has passed.
+
+## Quiet hours
+Optional daily window (default 10 PM – 7 AM) during which notifications are held back. Tornado and flash flood warnings/emergencies always come through. Held-back alerts are not marked as sent, so they are delivered after quiet hours end if still active. The morning and weekly summaries are scheduled at a time you choose and are not affected.
+
+## Freeze warning
+Opt-in. From 3 PM onward, one notification per evening when the forecast overnight low (through 9 AM the next morning) is at or below 32°F/0°C (freeze) or optionally 36°F/2°C (frost), with advice about plants, pipes and pets.

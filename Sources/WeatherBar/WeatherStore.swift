@@ -68,6 +68,12 @@ final class WeatherStore: ObservableObject {
     @AppStorage("uvAlerts") var uvAlerts = false { didSet { objectWillChange.send(); if uvAlerts { requestNotificationAccess() } } }
     /// UV index at which to alert: 3 moderate, 6 high, 8 very high, 11 extreme.
     @AppStorage("uvThreshold") var uvThreshold = 6 { didSet { objectWillChange.send() } }
+    @AppStorage("quietHoursEnabled") var quietHoursEnabled = false { didSet { objectWillChange.send() } }
+    @AppStorage("quietStartMinutes") var quietStartMinutes = 22 * 60 { didSet { objectWillChange.send() } }
+    @AppStorage("quietEndMinutes") var quietEndMinutes = 7 * 60 { didSet { objectWillChange.send() } }
+    @AppStorage("freezeAlerts") var freezeAlerts = false { didSet { objectWillChange.send(); if freezeAlerts { requestNotificationAccess() } } }
+    /// 32 = warn for freezing only; 36 = also warn for frost.
+    @AppStorage("freezeThresholdF") var freezeThresholdF = 32 { didSet { objectWillChange.send() } }
     @AppStorage("hurricaneAlerts") var hurricaneAlerts = false { didSet { objectWillChange.send(); if hurricaneAlerts { requestNotificationAccess() } } }
     /// Notify/show storms within this many miles (shown in the user's units in Settings).
     @AppStorage("hurricaneRadiusMiles") var hurricaneRadiusMiles = 500.0 { didSet { objectWillChange.send(); Task { await refreshStorms() } } }
@@ -135,6 +141,7 @@ final class WeatherStore: ObservableObject {
             scheduleMorningSummary()
             scheduleWeeklySummary()
             maybeNotifyUV(s, location: loc)
+            maybeNotifyFreeze(s, location: loc)
             await refreshAlerts(for: loc)
             await refreshStorms()
             await refreshAirQuality(for: loc)
@@ -144,19 +151,46 @@ final class WeatherStore: ObservableObject {
         }
     }
 
+    // MARK: Quiet hours
+
+    var quietHours: QuietHours {
+        QuietHours(enabled: quietHoursEnabled, startMinutes: quietStartMinutes, endMinutes: quietEndMinutes)
+    }
+
+    /// True when a notification should be held back right now. Urgent (life-threatening) alerts always pass.
+    /// Held-back alerts are not marked as sent, so they go out after quiet hours end if still active.
+    func isQuiet(urgent: Bool = false) -> Bool { !urgent && quietHours.contains(Date()) }
+
+    // MARK: Freeze warning
+
+    /// One heads-up per evening when tonight's low is at or below the chosen threshold.
+    private func maybeNotifyFreeze(_ s: WeatherSnapshot, location: Location) {
+        guard freezeAlerts, let alert = s.freezeAlert(thresholdF: Double(freezeThresholdF)), !isQuiet() else { return }
+        let key = "lastFreezeAlertDay", today = s.dayKey()
+        guard UserDefaults.standard.string(forKey: key) != today else { return }
+        UserDefaults.standard.set(today, forKey: key)
+        let content = UNMutableNotificationContent()
+        content.title = "🥶 \(alert.title) in \(location.name)"
+        content.body = alert.body(timeZone: s.timeZone)
+        content.sound = .default
+        UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: "freeze-alert", content: content, trigger: nil))
+    }
+
     // MARK: Rain alerts
 
     private static let renotifyInterval: TimeInterval = 6 * 3600
 
     private func requestNotificationAccess() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { [weak self] granted, _ in
-            if !granted { Task { @MainActor in self?.rainAlerts = false; self?.severeAlerts = false; self?.windAlerts = false; self?.morningSummary = false; self?.weeklySummary = false; self?.tornadoAlerts = false; self?.floodAlerts = false; self?.winterAlerts = false; self?.heatAlerts = false; self?.airQualityAlerts = false; self?.uvAlerts = false; self?.hurricaneAlerts = false } }
+            if !granted { Task { @MainActor in self?.rainAlerts = false; self?.severeAlerts = false; self?.windAlerts = false; self?.morningSummary = false; self?.weeklySummary = false; self?.tornadoAlerts = false; self?.floodAlerts = false; self?.winterAlerts = false; self?.heatAlerts = false; self?.airQualityAlerts = false; self?.uvAlerts = false; self?.freezeAlerts = false; self?.hurricaneAlerts = false } }
         }
     }
 
     private func maybeNotifyRain(_ s: WeatherSnapshot, location: Location) {
         guard rainAlerts,
               let alert = s.rainAlert(threshold: advisor.umbrellaYes) else { return }
+        guard !isQuiet() else { return }
         let key = "lastRainAlert"
         if let last = UserDefaults.standard.object(forKey: key) as? Date,
            Date().timeIntervalSince(last) < Self.renotifyInterval { return }
@@ -171,6 +205,7 @@ final class WeatherStore: ObservableObject {
 
     private func maybeNotifyWind(_ s: WeatherSnapshot, location: Location) {
         guard windAlerts, let alert = s.windAlert(thresholdMph: windAlertMph) else { return }
+        guard !isQuiet() else { return }
         let key = "lastWindAlert"
         if let last = UserDefaults.standard.object(forKey: key) as? Date,
            Date().timeIntervalSince(last) < Self.renotifyInterval { return }
@@ -263,6 +298,7 @@ final class WeatherStore: ObservableObject {
         guard severeAlerts || tornadoAlerts || floodAlerts || winterAlerts || heatAlerts else { return }
         let key = "notifiedAlertIDs"
         let seen = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
+        var heldBack = Set<String>()
         for a in fetched where !seen.contains(a.id) {
             let content = UNMutableNotificationContent()
             if tornadoAlerts && a.isTornado {
@@ -282,12 +318,13 @@ final class WeatherStore: ObservableObject {
                 content.title = "⚠️ \(a.event) — \(loc.name)"
                 content.body = a.headline
             } else { continue }
+            if isQuiet(urgent: a.isLifeThreatening) { heldBack.insert(a.id); continue }
             content.sound = .default
             try? await UNUserNotificationCenter.current().add(
                 UNNotificationRequest(identifier: a.id, content: content, trigger: nil))
         }
         // Remember only currently active alerts so expired ones are forgotten.
-        UserDefaults.standard.set(fetched.map(\.id), forKey: key)
+        UserDefaults.standard.set(fetched.map(\.id).filter { !heldBack.contains($0) }, forKey: key)
     }
 
     // MARK: Alert polling (tornado warnings are short-lived, so poll faster than the forecast)
@@ -308,6 +345,7 @@ final class WeatherStore: ObservableObject {
     /// One notification per local day, while that day's UV peak is still ahead.
     private func maybeNotifyUV(_ s: WeatherSnapshot, location: Location) {
         guard uvAlerts, let alert = s.uvAlert(threshold: Double(uvThreshold)) else { return }
+        guard !isQuiet() else { return }
         let key = "lastUVAlertDay"
         let today = s.dayKey()
         guard UserDefaults.standard.string(forKey: key) != today else { return }
@@ -332,6 +370,7 @@ final class WeatherStore: ObservableObject {
             return
         }
         // Notify on a new episode, or when the category worsens within one; otherwise stay quiet.
+        guard !isQuiet() else { return }
         let levelKey = "lastAirAlertLevel", dateKey = "lastAirAlertDate"
         let level = alert.reading.category.rawValue
         let prevLevel = UserDefaults.standard.object(forKey: levelKey) as? Int
@@ -355,7 +394,7 @@ final class WeatherStore: ObservableObject {
         guard let loc = selected, let all = try? await hurricaneClient.fetch() else { return }
         let near = HurricaneClient.nearby(all, to: loc, radiusMiles: hurricaneRadiusMiles)
         storms = near
-        guard hurricaneAlerts else { return }
+        guard hurricaneAlerts, !isQuiet() else { return }
         let key = "notifiedStormStages"
         let seen = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
         for n in near where !seen.contains(n.storm.stageKey) {

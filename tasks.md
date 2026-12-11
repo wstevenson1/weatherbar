@@ -45,3 +45,4 @@ Legend: [ ] todo, [x] done. Milestone refs in MILESTONES.md.
 - [x] T30 Heat alerts (NWS heat advisories/watches/warnings incl. excessive/extreme heat; advice per level)
 - [x] T31 Air quality / wildfire smoke alerts (Open-Meteo AQ, US AQI, popover banner, threshold picker)
 - [x] T32 UV index alerts (hourly + daily UV from Open-Meteo, daily peak shown in header, once-a-day notification with threshold picker)
+- [x] T33 Quiet hours (global hold-back with life-threatening exemption) and freeze warning (evening heads-up, freeze/frost threshold)

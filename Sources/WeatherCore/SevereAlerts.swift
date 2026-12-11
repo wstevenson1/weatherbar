@@ -25,6 +25,12 @@ public struct SevereAlert: Sendable, Equatable, Identifiable {
     public var isTornadoWarning: Bool { isTornado && event.localizedCaseInsensitiveContains("warning") }
     public var isTornadoWatch: Bool { isTornado && event.localizedCaseInsensitiveContains("watch") }
 
+    /// Alerts that may break through quiet hours: tornado warnings/emergencies and flash flood warnings/emergencies.
+    public var isLifeThreatening: Bool {
+        func has(_ t: String) -> Bool { event.localizedCaseInsensitiveContains(t) }
+        return (isTornado && (has("warning") || has("emergency"))) || (isFlashFlood && (has("warning") || has("emergency")))
+    }
+
     public var isFlood: Bool { event.localizedCaseInsensitiveContains("flood") }
     public var isFlashFlood: Bool { event.localizedCaseInsensitiveContains("flash flood") }
     /// Flood watches, warnings and emergencies are worth a notification; advisories/statements are banner-only.

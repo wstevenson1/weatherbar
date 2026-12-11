@@ -525,3 +525,78 @@ final class UVAlertTests: XCTestCase {
         XCTAssertEqual(s.hours[0].uvIndex, 9.5); XCTAssertEqual(s.days[0].uvIndexMax, 9.5)
     }
 }
+
+
+final class QuietHoursTests: XCTestCase {
+    var cal: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(secondsFromGMT: 0)!; return c }
+    func at(_ h: Int, _ m: Int = 0) -> Date { Date(timeIntervalSince1970: 1_796_947_200 + Double(h * 3600 + m * 60)) }
+
+    func testOvernightWindow() {
+        let q = QuietHours(enabled: true, startMinutes: 22 * 60, endMinutes: 7 * 60)
+        XCTAssertTrue(q.contains(at(22), calendar: cal));  XCTAssertTrue(q.contains(at(23, 59), calendar: cal))
+        XCTAssertTrue(q.contains(at(0), calendar: cal));   XCTAssertTrue(q.contains(at(6, 59), calendar: cal))
+        XCTAssertFalse(q.contains(at(7), calendar: cal));  XCTAssertFalse(q.contains(at(12), calendar: cal))
+        XCTAssertFalse(q.contains(at(21, 59), calendar: cal))
+    }
+    func testSameDayWindowAndDisabled() {
+        let q = QuietHours(enabled: true, startMinutes: 13 * 60, endMinutes: 15 * 60)
+        XCTAssertTrue(q.contains(at(14), calendar: cal)); XCTAssertFalse(q.contains(at(15), calendar: cal))
+        XCTAssertFalse(QuietHours(enabled: false).contains(at(23), calendar: cal))
+        XCTAssertFalse(QuietHours(enabled: true, startMinutes: 60, endMinutes: 60).contains(at(1), calendar: cal))
+    }
+    func testUrgentClassification() {
+        func a(_ e: String) -> SevereAlert { SevereAlert(id: "x", event: e, headline: "h", severity: .severe, expires: nil) }
+        for e in ["Tornado Warning", "Tornado Emergency", "Flash Flood Warning", "Flash Flood Emergency"] {
+            XCTAssertTrue(a(e).isLifeThreatening, e)
+        }
+        for e in ["Tornado Watch", "Flash Flood Watch", "Flood Warning", "Severe Thunderstorm Warning",
+                  "Winter Storm Warning", "Excessive Heat Warning"] {
+            XCTAssertFalse(a(e).isLifeThreatening, e)
+        }
+    }
+}
+
+final class FreezeAlertTests: XCTestCase {
+    let day0 = Date(timeIntervalSince1970: 1_796_947_200)   // 2026-12-11 00:00 UTC
+    func snap(temps: [Double], units: Units = .imperial) -> WeatherSnapshot {
+        let hours = temps.enumerated().map { i, t in
+            HourPoint(time: day0.addingTimeInterval(Double(i) * 3600), temperature: t, feelsLike: t,
+                      precipProbability: 0, weatherCode: 0, isDay: true)
+        }
+        let cur = CurrentConditions(temperature: 40, feelsLike: 40, humidity: 50, windSpeed: 5, windGust: 8,
+                                    windDirection: 0, weatherCode: 0, isDay: true, precipitation: 0)
+        return WeatherSnapshot(current: cur, hours: hours, days: [], units: units,
+                               timeZone: TimeZone(secondsFromGMT: 0)!, fetchedAt: day0)
+    }
+    /// 48 hours: warm by day, `nightLow` at 5 AM tomorrow (hour 29).
+    func temps(nightLow: Double) -> [Double] { (0..<48).map { $0 == 29 ? nightLow : 45 } }
+
+    func testFreezeTonight() throws {
+        let a = try XCTUnwrap(snap(temps: temps(nightLow: 28)).freezeAlert(now: day0.addingTimeInterval(18 * 3600)))
+        XCTAssertEqual(a.low, 28); XCTAssertTrue(a.isFreeze)
+        XCTAssertEqual(a.lowTime, day0.addingTimeInterval(29 * 3600))
+        XCTAssertEqual(a.title, "Freeze tonight")
+        let body = a.body(timeZone: TimeZone(secondsFromGMT: 0)!).replacingOccurrences(of: "\u{202F}", with: " ")
+        XCTAssertTrue(body.contains("Overnight low of 28°F around 5 AM"), body)
+    }
+    func testFrostNeedsHigherThreshold() throws {
+        let s = snap(temps: temps(nightLow: 35))
+        let now = day0.addingTimeInterval(18 * 3600)
+        XCTAssertNil(s.freezeAlert(now: now, thresholdF: 32))
+        let a = try XCTUnwrap(s.freezeAlert(now: now, thresholdF: 36))
+        XCTAssertFalse(a.isFreeze); XCTAssertEqual(a.title, "Frost tonight")
+    }
+    func testOnlyEveningAndWindowEnd() {
+        let s = snap(temps: temps(nightLow: 20))
+        XCTAssertNil(s.freezeAlert(now: day0.addingTimeInterval(10 * 3600)))            // morning: not an evening heads-up
+        // A freeze after 9 AM tomorrow is outside tonight's window.
+        let late = snap(temps: (0..<48).map { $0 == 34 ? 20 : 45 })
+        XCTAssertNil(late.freezeAlert(now: day0.addingTimeInterval(18 * 3600)))
+    }
+    func testMetricThreshold() throws {
+        // -1°C ≈ 30°F → freeze
+        let a = try XCTUnwrap(snap(temps: temps(nightLow: -1), units: .metric).freezeAlert(now: day0.addingTimeInterval(18 * 3600)))
+        XCTAssertTrue(a.isFreeze)
+        XCTAssertTrue(a.body(timeZone: TimeZone(secondsFromGMT: 0)!).contains("-1°C"))
+    }
+}

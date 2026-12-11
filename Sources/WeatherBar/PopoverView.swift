@@ -295,6 +295,20 @@ struct SettingsPane: View {
                            store.weeklySummaryMinutes = (c.hour ?? 18) * 60 + (c.minute ?? 0) }),
                     displayedComponents: .hourAndMinute)
             }
+            Toggle("Quiet hours (hold back notifications)", isOn: Binding(get: { store.quietHoursEnabled }, set: { store.quietHoursEnabled = $0 }))
+            if store.quietHoursEnabled {
+                minutesPicker("From", Binding(get: { store.quietStartMinutes }, set: { store.quietStartMinutes = $0 }))
+                minutesPicker("Until", Binding(get: { store.quietEndMinutes }, set: { store.quietEndMinutes = $0 }))
+                Text("Tornado and flash flood warnings still come through. Held-back alerts are sent when quiet hours end if still active.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Toggle("Freeze warning (evening heads-up)", isOn: Binding(get: { store.freezeAlerts }, set: { store.freezeAlerts = $0 }))
+            if store.freezeAlerts {
+                Picker("Warn when overnight low is", selection: Binding(get: { store.freezeThresholdF }, set: { store.freezeThresholdF = $0 })) {
+                    Text(store.units == .imperial ? "32°F or below (freeze)" : "0°C or below (freeze)").tag(32)
+                    Text(store.units == .imperial ? "36°F or below (frost)" : "2°C or below (frost)").tag(36)
+                }
+            }
             Toggle("Rain alerts (notify when rain is likely soon)", isOn: Binding(get: { store.rainAlerts }, set: { store.rainAlerts = $0 }))
             Toggle("Wind alerts (notify when gusts are strong)", isOn: Binding(get: { store.windAlerts }, set: { store.windAlerts = $0 }))
             if store.windAlerts {
@@ -521,6 +535,14 @@ struct AlertsBanner: View {
     }
 }
 
+
+/// Time-of-day picker bound to minutes after midnight.
+func minutesPicker(_ title: String, _ minutes: Binding<Int>) -> some View {
+    DatePicker(title, selection: Binding(
+        get: { Calendar.current.date(bySettingHour: minutes.wrappedValue / 60, minute: minutes.wrappedValue % 60, second: 0, of: Date()) ?? Date() },
+        set: { let c = Calendar.current.dateComponents([.hour, .minute], from: $0); minutes.wrappedValue = (c.hour ?? 0) * 60 + (c.minute ?? 0) }),
+        displayedComponents: .hourAndMinute)
+}
 
 struct TestNotificationRow: View {
     @EnvironmentObject var store: WeatherStore
