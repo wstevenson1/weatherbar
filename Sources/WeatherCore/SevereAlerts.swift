@@ -39,6 +39,21 @@ public struct SevereAlert: Sendable, Equatable, Identifiable {
         return "Flooding is occurring or imminent. Avoid flooded roads and low-lying areas."
     }
 
+    public var isHeat: Bool { event.localizedCaseInsensitiveContains("heat") }
+    /// Heat advisories are the common, actionable level, so advisories notify too (unlike flood/winter).
+    public var isHeatNotifiable: Bool {
+        isHeat && ["advisory", "warning", "watch"].contains { event.localizedCaseInsensitiveContains($0) }
+    }
+
+    public var heatAdvice: String {
+        func has(_ t: String) -> Bool { event.localizedCaseInsensitiveContains(t) }
+        if has("watch") { return "Dangerous heat is possible. Plan to limit outdoor activity and know where you can cool off." }
+        if has("warning") {
+            return "Dangerous heat. Stay in air conditioning, drink plenty of water, and never leave people or pets in a parked car."
+        }
+        return "Hot conditions. Limit outdoor activity to mornings and evenings, drink water, take breaks in shade or AC, and check on elderly neighbors."
+    }
+
     public var isWinter: Bool {
         ["winter storm", "blizzard", "ice storm", "snow", "wind chill", "extreme cold",
          "freezing rain", "winter weather", "sleet"].contains { event.localizedCaseInsensitiveContains($0) }

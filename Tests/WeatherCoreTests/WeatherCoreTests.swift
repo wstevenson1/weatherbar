@@ -392,3 +392,21 @@ final class WinterAlertTests: XCTestCase {
         XCTAssertTrue(a("Winter Storm Warning").winterAdvice.contains("Heavy snow"))
     }
 }
+
+
+final class HeatAlertTests: XCTestCase {
+    func a(_ e: String) -> SevereAlert { SevereAlert(id: "x", event: e, headline: "h", severity: .moderate, expires: nil) }
+    func testNotifiable() {
+        for e in ["Heat Advisory", "Excessive Heat Warning", "Excessive Heat Watch", "Extreme Heat Warning", "Extreme Heat Watch"] {
+            XCTAssertTrue(a(e).isHeatNotifiable, e)
+        }
+        for e in ["Flood Warning", "Wind Chill Advisory", "Winter Storm Warning", "Dense Fog Advisory"] {
+            XCTAssertFalse(a(e).isHeatNotifiable, e)
+        }
+    }
+    func testAdvice() {
+        XCTAssertTrue(a("Heat Advisory").heatAdvice.contains("mornings and evenings"))
+        XCTAssertTrue(a("Excessive Heat Warning").heatAdvice.contains("parked car"))
+        XCTAssertTrue(a("Extreme Heat Watch").heatAdvice.contains("possible"))
+    }
+}

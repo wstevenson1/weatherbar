@@ -56,6 +56,9 @@ final class WeatherStore: ObservableObject {
     @AppStorage("winterAlerts") var winterAlerts = false {
         didSet { objectWillChange.send(); if winterAlerts { requestNotificationAccess() }; scheduleAlertPolling() }
     }
+    @AppStorage("heatAlerts") var heatAlerts = false {
+        didSet { objectWillChange.send(); if heatAlerts { requestNotificationAccess() }; scheduleAlertPolling() }
+    }
     @AppStorage("hurricaneAlerts") var hurricaneAlerts = false { didSet { objectWillChange.send(); if hurricaneAlerts { requestNotificationAccess() } } }
     /// Notify/show storms within this many miles (shown in the user's units in Settings).
     @AppStorage("hurricaneRadiusMiles") var hurricaneRadiusMiles = 500.0 { didSet { objectWillChange.send(); Task { await refreshStorms() } } }
@@ -135,7 +138,7 @@ final class WeatherStore: ObservableObject {
 
     private func requestNotificationAccess() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { [weak self] granted, _ in
-            if !granted { Task { @MainActor in self?.rainAlerts = false; self?.severeAlerts = false; self?.windAlerts = false; self?.morningSummary = false; self?.weeklySummary = false; self?.tornadoAlerts = false; self?.floodAlerts = false; self?.winterAlerts = false; self?.hurricaneAlerts = false } }
+            if !granted { Task { @MainActor in self?.rainAlerts = false; self?.severeAlerts = false; self?.windAlerts = false; self?.morningSummary = false; self?.weeklySummary = false; self?.tornadoAlerts = false; self?.floodAlerts = false; self?.winterAlerts = false; self?.heatAlerts = false; self?.hurricaneAlerts = false } }
         }
     }
 
@@ -245,7 +248,7 @@ final class WeatherStore: ObservableObject {
         // Failures keep the previous alerts; the forecast itself already succeeded.
         guard let fetched = try? await alertClient.fetch(for: loc), loc.id == selected?.id else { return }
         alerts = fetched
-        guard severeAlerts || tornadoAlerts || floodAlerts || winterAlerts else { return }
+        guard severeAlerts || tornadoAlerts || floodAlerts || winterAlerts || heatAlerts else { return }
         let key = "notifiedAlertIDs"
         let seen = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
         for a in fetched where !seen.contains(a.id) {
@@ -259,7 +262,10 @@ final class WeatherStore: ObservableObject {
             } else if winterAlerts && a.isWinterNotifiable {
                 content.title = "❄️ \(a.event) — \(loc.name)"
                 content.body = "\(a.headline)\n\(a.winterAdvice)"
-            } else if severeAlerts && a.severity >= .severe && !(a.isTornado && tornadoAlerts)
+            } else if heatAlerts && a.isHeatNotifiable {
+                content.title = "🥵 \(a.event) — \(loc.name)"
+                content.body = "\(a.headline)\n\(a.heatAdvice)"
+            } else if severeAlerts && a.severity >= .severe && !(a.isTornado && tornadoAlerts) && !(a.isHeatNotifiable && heatAlerts)
                         && !(a.isFloodNotifiable && floodAlerts) && !(a.isWinterNotifiable && winterAlerts) {
                 content.title = "⚠️ \(a.event) — \(loc.name)"
                 content.body = a.headline
@@ -276,7 +282,7 @@ final class WeatherStore: ObservableObject {
 
     private func scheduleAlertPolling() {
         alertTimer?.invalidate(); alertTimer = nil
-        guard severeAlerts || tornadoAlerts || floodAlerts || winterAlerts else { return }
+        guard severeAlerts || tornadoAlerts || floodAlerts || winterAlerts || heatAlerts else { return }
         alertTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self, let loc = self.selected else { return }

@@ -84,3 +84,6 @@ Opt-in. Notifies once for each NWS flood or flash flood watch, warning or emerge
 
 ## Winter storm alerts
 Opt-in. Notifies once for each NWS winter storm, blizzard, ice storm, heavy/lake-effect snow, snow squall, wind chill or extreme cold watch or warning at the selected US location, with advice matched to the type. Advisories (e.g. Winter Weather Advisory) show in the popover banner only. Same 5-minute alert polling as the other US alerts.
+
+## Heat alerts
+Opt-in. Notifies once for each NWS heat advisory, watch or warning (including Excessive/Extreme Heat) at the selected US location, with advice matched to the level. Unlike the flood and winter alerts, advisories notify too, since a Heat Advisory is the common actionable level. Same 5-minute alert polling.
