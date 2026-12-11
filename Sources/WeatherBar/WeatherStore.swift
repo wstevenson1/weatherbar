@@ -1,0 +1,118 @@
+import SwiftUI
+import AppKit
+import ServiceManagement
+import WeatherCore
+
+@MainActor
+final class WeatherStore: ObservableObject {
+    @Published var locations: [Location] = []
+    @Published var selectedID: String?
+    @Published var snapshot: WeatherSnapshot?
+    @Published var isLoading = false
+    @Published var errorMessage: String?
+
+    @Published var searchResults: [Location] = []
+    @Published var searchError: String?
+    @Published var isSearching = false
+
+    @AppStorage("units") var unitsRaw = Units.imperial.rawValue { didSet { objectWillChange.send(); Task { await refresh() } } }
+    @AppStorage("refreshMinutes") var refreshMinutes = 30 { didSet { objectWillChange.send(); scheduleTimer() } }
+    @AppStorage("showMenuBarTemp") var showMenuBarTemp = true { didSet { objectWillChange.send() } }
+
+    var units: Units { Units(rawValue: unitsRaw) ?? .imperial }
+    var selected: Location? { locations.first { $0.id == selectedID } ?? locations.first }
+
+    private let client = OpenMeteoClient()
+    private let geocoder = Geocoder()
+    private var timer: Timer?
+    private var wakeObserver: NSObjectProtocol?
+
+    init() {
+        if let d = UserDefaults.standard.data(forKey: "locations"),
+           let l = try? JSONDecoder().decode([Location].self, from: d) { locations = l }
+        selectedID = UserDefaults.standard.string(forKey: "selectedID")
+        if locations.isEmpty {
+            // St. Louis default until the user adds their own.
+            let d = Location(name: "St. Louis", region: "Missouri", latitude: 38.627, longitude: -90.1994)
+            locations = [d]; selectedID = d.id
+        }
+        scheduleTimer()
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in await self?.refresh() }
+        }
+        Task { await refresh() }
+    }
+
+    private func persist() {
+        if let d = try? JSONEncoder().encode(locations) { UserDefaults.standard.set(d, forKey: "locations") }
+        UserDefaults.standard.set(selectedID, forKey: "selectedID")
+    }
+
+    private func scheduleTimer() {
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: Double(max(5, refreshMinutes)) * 60, repeats: true) { [weak self] _ in
+            Task { @MainActor in await self?.refresh() }
+        }
+    }
+
+    func refresh() async {
+        guard let loc = selected else { return }
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let s = try await client.fetch(loc, units: units)
+            // Ignore if the user switched location mid-flight.
+            guard loc.id == selected?.id else { return }
+            snapshot = s; errorMessage = nil
+        } catch {
+            errorMessage = (error as? URLError)?.code == .notConnectedToInternet
+                ? "Offline" : error.localizedDescription
+        }
+    }
+
+    func select(_ loc: Location) {
+        selectedID = loc.id; snapshot = nil; persist()
+        Task { await refresh() }
+    }
+
+    func add(_ loc: Location) {
+        if !locations.contains(where: { $0.id == loc.id }) { locations.append(loc) }
+        searchResults = []; searchError = nil
+        select(loc)
+    }
+
+    func remove(_ loc: Location) {
+        guard locations.count > 1 else { return }
+        locations.removeAll { $0.id == loc.id }
+        if selectedID == loc.id { select(locations[0]) } else { persist() }
+    }
+
+    func search(_ q: String) async {
+        let t = q.trimmingCharacters(in: .whitespaces)
+        guard !t.isEmpty else { return }
+        isSearching = true; searchError = nil
+        defer { isSearching = false }
+        do {
+            searchResults = try await geocoder.search(t)
+            if searchResults.isEmpty { searchError = "No matches for “\(t)”" }
+            else if searchResults.count == 1, LocationQuery.classify(t) != .city(t) { add(searchResults[0]) }
+        } catch {
+            searchResults = []; searchError = error.localizedDescription
+        }
+    }
+
+    var launchAtLogin: Bool {
+        get { SMAppService.mainApp.status == .enabled }
+        set {
+            do { newValue ? try SMAppService.mainApp.register() : try SMAppService.mainApp.unregister() }
+            catch { errorMessage = "Launch at login needs the bundled .app" }
+            objectWillChange.send()
+        }
+    }
+
+    var menuBarTitle: String {
+        guard showMenuBarTemp, let s = snapshot else { return "" }
+        return "\(Int(s.current.temperature.rounded()))°"
+    }
+}

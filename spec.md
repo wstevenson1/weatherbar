@@ -1,0 +1,59 @@
+# WeatherBar — Specification
+
+A native macOS menu bar weather app (Swift/SwiftUI), inspired by Carrot Weather's menu bar popover.
+Answers two questions at a glance: **"What's the weather today?"** and **"How do I dress / do I need an umbrella?"**
+
+## Goals
+1. Live in the menu bar showing an icon + current temperature; click opens a popover.
+2. Show today's weather: current temp, feels-like, precip chance, wind (with gusts), humidity, sunrise/sunset, condition summary.
+3. Hourly strip (next 24h) and 7-day forecast (hi/lo, precip %, condition).
+4. **Dress & umbrella advice** for the day, derived from forecast data.
+5. Choose location by **city name or US ZIP code**; save multiple locations and switch between them.
+6. Free data source, no API key.
+
+## Non-goals (v1)
+Alerts/notifications, radar maps, Wi-Fi/CoreLocation auto-location, widgets, App Store distribution, animated Carrot-style scenery.
+
+## Data sources
+- **Open-Meteo Forecast API** (`api.open-meteo.com/v1/forecast`) — free, keyless. Current, hourly, daily.
+- **Open-Meteo Geocoding API** (`geocoding-api.open-meteo.com/v1/search`) — city search.
+- **Zippopotam.us** (`api.zippopotam.us/us/<zip>`) — free, keyless; resolves 5-digit US ZIP to lat/lon.
+- Requests are made in the user's chosen units (°F/mph or °C/km/h); refetched when units change.
+
+## Functional requirements
+| ID | Requirement |
+|----|-------------|
+| F1 | Menu bar item shows weather SF Symbol + rounded temperature (toggle in settings). |
+| F2 | Popover header: big temp, feels-like, precip %, wind speed (gust) + direction, condition text. |
+| F3 | Dress card: clothing level, accessories, umbrella yes/no/maybe, one-line reason. |
+| F4 | Hourly strip: next 24 hours with symbol, temp, precip %. |
+| F5 | Daily list: 7 days, symbol, weekday, hi/lo, precip %. |
+| F6 | Location picker menu at bottom; add location by typing city or 5-digit ZIP; remove saved locations. |
+| F7 | Settings: units, refresh interval (15/30/60 min), menu bar temp on/off, launch at login. |
+| F8 | Auto-refresh on interval and on wake; manual refresh; show last-updated and error states (offline) while keeping stale data. |
+| F9 | Selected/saved locations and settings persist across launches. |
+| F10 | App is menu-bar only (no Dock icon). |
+
+## Dress advice logic (defaults, °F-equivalent, "feels-like" for 7am–10pm today)
+Let `lo`/`hi` = min/max feels-like in that window, `mid = (lo+hi)/2`.
+
+| mid feels-like | Level |
+|---|---|
+| ≥ 75 | T-shirt weather |
+| 62–74 | Light layer (long sleeves) |
+| 48–61 | Light jacket |
+| 33–47 | Heavy jacket |
+| < 33 | Winter coat + hat & gloves |
+
+Modifiers: spread `hi-lo ≥ 20` → "dress in layers"; wind ≥ 20 mph and mid < 60 → "windbreaker/scarf"; `lo < 25` → add hat & gloves; `hi ≥ 85` → "sunscreen/hydrate" hint.
+Umbrella: max precip probability in window ≥ 40% → **Take an umbrella**; 20–39% → **Maybe — pack a compact one**; < 20% → **No umbrella**. Snow codes say "snow — hood/boots" instead of umbrella wording.
+Thresholds live in one `DressAdvisor` struct so they can become user-configurable later.
+
+## Architecture
+- Swift Package, macOS 14+, SwiftUI `MenuBarExtra(.window)`, `LSUIElement`.
+- `WeatherCore` (library, unit-tested): models, `OpenMeteoClient`, `Geocoder`, `DressAdvisor`, `WMOCondition`.
+- `WeatherBar` (executable): `WeatherStore` (ObservableObject, persistence, refresh), SwiftUI views.
+- `scripts/bundle.sh` assembles `WeatherBar.app` with Info.plist from the release build.
+
+## Acceptance
+- `swift build` and `swift test` pass; app launches, shows live data for a searched city and ZIP, advice matches table above for fixture inputs, relaunch restores state.

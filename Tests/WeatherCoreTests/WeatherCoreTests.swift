@@ -1,0 +1,95 @@
+import XCTest
+@testable import WeatherCore
+
+final class DressAdvisorTests: XCTestCase {
+    let a = DressAdvisor()
+
+    func testBands() {
+        XCTAssertEqual(a.advise(lowF: 78, highF: 80, rainChance: 0, windMph: 5).level, .tshirt)
+        XCTAssertEqual(a.advise(lowF: 62, highF: 66, rainChance: 0, windMph: 5).level, .lightLayer)
+        XCTAssertEqual(a.advise(lowF: 50, highF: 56, rainChance: 0, windMph: 5).level, .lightJacket)
+        XCTAssertEqual(a.advise(lowF: 35, highF: 44, rainChance: 0, windMph: 5).level, .heavyJacket)
+        XCTAssertEqual(a.advise(lowF: 10, highF: 30, rainChance: 0, windMph: 5).level, .winterCoat)
+    }
+    func testBoundaries() {
+        XCTAssertEqual(a.advise(lowF: 75, highF: 75, rainChance: 0, windMph: 0).level, .tshirt)
+        XCTAssertEqual(a.advise(lowF: 48, highF: 48, rainChance: 0, windMph: 0).level, .lightJacket)
+        XCTAssertEqual(a.advise(lowF: 33, highF: 33, rainChance: 0, windMph: 0).level, .heavyJacket)
+        XCTAssertEqual(a.advise(lowF: 32, highF: 32, rainChance: 0, windMph: 0).level, .winterCoat)
+    }
+    func testUmbrella() {
+        XCTAssertEqual(a.advise(lowF: 60, highF: 60, rainChance: 40, windMph: 0).umbrella, .yes)
+        XCTAssertEqual(a.advise(lowF: 60, highF: 60, rainChance: 39, windMph: 0).umbrella, .maybe)
+        XCTAssertEqual(a.advise(lowF: 60, highF: 60, rainChance: 20, windMph: 0).umbrella, .maybe)
+        XCTAssertEqual(a.advise(lowF: 60, highF: 60, rainChance: 19, windMph: 0).umbrella, .no)
+    }
+    func testModifiers() {
+        XCTAssertTrue(a.advise(lowF: 35, highF: 60, rainChance: 0, windMph: 0).accessories.contains("Dress in layers"))
+        XCTAssertTrue(a.advise(lowF: 40, highF: 45, rainChance: 0, windMph: 25).accessories.contains("Windbreaker or scarf"))
+        XCTAssertFalse(a.advise(lowF: 70, highF: 72, rainChance: 0, windMph: 25).accessories.contains("Windbreaker or scarf"))
+        XCTAssertTrue(a.advise(lowF: 20, highF: 28, rainChance: 0, windMph: 0).accessories.contains("Hat & gloves"))
+        XCTAssertTrue(a.advise(lowF: 80, highF: 90, rainChance: 0, windMph: 0).accessories.contains("Sunscreen & water"))
+        XCTAssertTrue(a.advise(lowF: 30, highF: 33, rainChance: 60, windMph: 0, snow: true).umbrellaText.contains("Snow"))
+    }
+}
+
+final class ParsingTests: XCTestCase {
+    func testClassify() {
+        XCTAssertEqual(LocationQuery.classify("63043"), .zip("63043"))
+        XCTAssertEqual(LocationQuery.classify(" 63043-1234 "), .zip("63043"))
+        XCTAssertEqual(LocationQuery.classify("St. Louis"), .city("St. Louis"))
+        XCTAssertEqual(LocationQuery.classify("6304"), .city("6304"))
+    }
+    func testZipParse() throws {
+        let json = #"{"post code":"63043","country":"United States","places":[{"place name":"Maryland Heights","longitude":"-90.4","state":"Missouri","state abbreviation":"MO","latitude":"38.71"}]}"#
+        let l = try Geocoder.parseZip(Data(json.utf8))
+        XCTAssertEqual(l.first?.displayName, "Maryland Heights, MO")
+        XCTAssertEqual(l.first?.latitude ?? 0, 38.71, accuracy: 0.001)
+    }
+    func testCityParse() throws {
+        let json = #"{"results":[{"name":"Paris","latitude":48.85,"longitude":2.35,"admin1":"Île-de-France","country_code":"FR"}]}"#
+        XCTAssertEqual(try Geocoder.parseCities(Data(json.utf8)).first?.displayName, "Paris, Île-de-France, FR")
+        XCTAssertEqual(try Geocoder.parseCities(Data(#"{"generationtime_ms":1}"#.utf8)).count, 0)
+    }
+    func testForecastParse() throws {
+        let json = """
+        {"utc_offset_seconds":-21600,
+         "current":{"temperature_2m":35,"apparent_temperature":30,"relative_humidity_2m":79,"precipitation":0,"weather_code":1,"wind_speed_10m":6,"wind_gusts_10m":10,"wind_direction_10m":315,"is_day":0},
+         "hourly":{"time":["2026-12-11T08:00","2026-12-11T09:00"],"temperature_2m":[34,40],"apparent_temperature":[30,37],"precipitation_probability":[1,50],"weather_code":[0,61],"is_day":[0,1]},
+         "daily":{"time":["2026-12-11"],"weather_code":[0],"temperature_2m_max":[57],"temperature_2m_min":[32],"precipitation_probability_max":[2],"wind_speed_10m_max":[10],"sunrise":["2026-12-11T07:11"],"sunset":["2026-12-11T16:41"]}}
+        """
+        let now = ISO8601DateFormatter().date(from: "2026-12-11T15:00:00Z")! // 09:00 local
+        let s = try OpenMeteoClient.parse(Data(json.utf8), units: .imperial, now: now)
+        XCTAssertEqual(s.hours.count, 2); XCTAssertEqual(s.days.count, 1)
+        XCTAssertEqual(s.current.windCompass, "NW")
+        XCTAssertNotNil(s.days[0].sunrise)
+        XCTAssertEqual(s.calendar.component(.hour, from: s.hours[0].time), 8)
+        XCTAssertEqual(s.hours[0].time.timeIntervalSince1970, ISO8601DateFormatter().date(from: "2026-12-11T14:00:00Z")!.timeIntervalSince1970)
+        XCTAssertEqual(WeatherCondition(code: 61).symbol(), "cloud.rain.fill")
+        // advice only has 2 waking hours -> uses them; rain 50% -> umbrella
+        XCTAssertEqual(s.advice(now: now).umbrella, .yes)
+    }
+    func testMetricConversion() {
+        XCTAssertEqual(Units.metric.toFahrenheit(0), 32, accuracy: 0.001)
+        XCTAssertEqual(Units.metric.toMph(1.609344), 1, accuracy: 0.001)
+    }
+}
+
+/// Hits the real network; skipped when offline.
+final class LiveTests: XCTestCase {
+    func testLiveZipAndForecast() async throws {
+        let locs: [Location]
+        do { locs = try await Geocoder().search("63043") } catch { throw XCTSkip("offline: \(error)") }
+        let loc = try XCTUnwrap(locs.first)
+        XCTAssertTrue(loc.displayName.contains("MO"))
+        let snap = try await OpenMeteoClient().fetch(loc, units: .imperial)
+        XCTAssertEqual(snap.days.count, 7)
+        XCTAssertGreaterThanOrEqual(snap.hours.count, 24)
+        print("LIVE:", loc.displayName, snap.current.temperature, snap.current.condition.text, snap.advice())
+    }
+    func testLiveCity() async throws {
+        let locs: [Location]
+        do { locs = try await Geocoder().search("Chicago") } catch { throw XCTSkip("offline") }
+        XCTAssertFalse(locs.isEmpty)
+    }
+}

@@ -1,0 +1,30 @@
+# Tasks
+
+Legend: [ ] todo, [x] done. Milestone refs in MILESTONES.md.
+
+## M1 — Skeleton & core
+- [x] T1 Create SwiftPM package (WeatherCore lib, WeatherBar exe, tests), .gitignore
+- [x] T2 Models + WMO weather-code mapping (symbol + text)
+- [x] T3 OpenMeteoClient: forecast fetch + decode, unit params
+- [x] T4 Decoding tests with fixture JSON
+
+## M2 — Advice
+- [x] T5 DressAdvisor (levels, accessories, umbrella)
+- [x] T6 DressAdvisor unit tests across bands/modifiers
+
+## M3 — Locations
+- [x] T7 Geocoder: city search via Open-Meteo
+- [x] T8 ZIP lookup via Zippopotam; input classifier (ZIP vs city)
+- [x] T9 Tests for input classification & geocode decoding
+
+## M4 — UI
+- [x] T10 WeatherStore (state, persistence, refresh timer, wake observer, errors)
+- [x] T11 MenuBarExtra label (icon + temp)
+- [x] T12 Popover: header, dress card, hourly strip, daily list
+- [x] T13 Footer location menu + add-location search pane
+- [x] T14 Settings pane (units, refresh, menu bar temp, launch at login)
+
+## M5 — Packaging & verify
+- [x] T15 bundle.sh producing WeatherBar.app (LSUIElement)
+- [x] T16 Live smoke test against Open-Meteo (automated, passing); app launched, menu bar item shows live temp. Popover layout not yet visually verified
+- [x] T17 README, commit
