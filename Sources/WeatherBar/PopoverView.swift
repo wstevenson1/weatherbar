@@ -33,6 +33,7 @@ struct WeatherPane: View {
             if let s = store.snapshot {
                 VStack(alignment: .leading, spacing: 0) {
                     AlertsBanner(alerts: store.alerts)
+                    AirQualityBanner(aq: store.airQuality, threshold: Double(store.airQualityThreshold))
                     StormBanner(storms: store.storms, units: store.units, locationName: store.selected?.name ?? "")
                     HeaderView(snap: s)
                     Rectangle().fill(Theme.mint).frame(height: 4)
@@ -307,6 +308,12 @@ struct SettingsPane: View {
             Toggle("Flood alerts (watches & warnings, US only)", isOn: Binding(get: { store.floodAlerts }, set: { store.floodAlerts = $0 }))
             Toggle("Winter storm alerts (watches & warnings, US only)", isOn: Binding(get: { store.winterAlerts }, set: { store.winterAlerts = $0 }))
             Toggle("Heat alerts (advisories & warnings, US only)", isOn: Binding(get: { store.heatAlerts }, set: { store.heatAlerts = $0 }))
+            Toggle("Air quality & wildfire smoke alerts", isOn: Binding(get: { store.airQualityAlerts }, set: { store.airQualityAlerts = $0 }))
+            Picker("Air quality alert level", selection: Binding(get: { store.airQualityThreshold }, set: { store.airQualityThreshold = $0 })) {
+                Text("Unhealthy for sensitive groups (AQI 101+)").tag(101)
+                Text("Unhealthy (AQI 151+)").tag(151)
+                Text("Very unhealthy (AQI 201+)").tag(201)
+            }
             Toggle("Hurricane tracker (notify when a storm is near)", isOn: Binding(get: { store.hurricaneAlerts }, set: { store.hurricaneAlerts = $0 }))
             if store.hurricaneAlerts {
                 let imperial = store.units == .imperial
@@ -532,6 +539,28 @@ struct StormBanner: View {
             .foregroundStyle(.white)
             .padding(10).frame(maxWidth: .infinity, alignment: .leading)
             .background(Color(red: 0.35, green: 0.25, blue: 0.75))
+        }
+    }
+}
+
+
+struct AirQualityBanner: View {
+    let aq: AirQualitySnapshot?
+    let threshold: Double
+    var body: some View {
+        if let aq, let alert = aq.alert(threshold: threshold) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: alert.reading.dominant == .fineParticles ? "smoke.fill" : "aqi.medium")
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Air quality: \(alert.reading.category.title) (AQI \(Int(alert.reading.aqi.rounded())))")
+                        .font(.system(size: 13, weight: .bold))
+                    Text(alert.reading.dominant.label.capitalized + (alert.startsNow ? "" : " — expected soon"))
+                        .font(.caption).opacity(0.9)
+                }
+            }
+            .foregroundStyle(.white)
+            .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+            .background(alert.reading.category >= .unhealthy ? Color(red: 0.62, green: 0.22, blue: 0.45) : Color(red: 0.72, green: 0.45, blue: 0.12))
         }
     }
 }

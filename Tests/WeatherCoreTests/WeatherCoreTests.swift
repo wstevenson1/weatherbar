@@ -410,3 +410,68 @@ final class HeatAlertTests: XCTestCase {
         XCTAssertTrue(a("Extreme Heat Watch").heatAdvice.contains("possible"))
     }
 }
+
+
+final class AirQualityTests: XCTestCase {
+    let t0 = Date(timeIntervalSince1970: 1_799_996_400)
+    func reading(_ aqi: Double, pm25: Double = 0, pm10: Double = 0, oz: Double = 0, hour: Int = 0) -> AirQualityReading {
+        AirQualityReading(time: t0.addingTimeInterval(Double(hour) * 3600), aqi: aqi, pm25Index: pm25, pm10Index: pm10, ozoneIndex: oz)
+    }
+
+    func testCategories() {
+        XCTAssertEqual(AQICategory(aqi: 50), .good);       XCTAssertEqual(AQICategory(aqi: 51), .moderate)
+        XCTAssertEqual(AQICategory(aqi: 100), .moderate);  XCTAssertEqual(AQICategory(aqi: 101), .unhealthyForSensitive)
+        XCTAssertEqual(AQICategory(aqi: 150), .unhealthyForSensitive); XCTAssertEqual(AQICategory(aqi: 151), .unhealthy)
+        XCTAssertEqual(AQICategory(aqi: 201), .veryUnhealthy); XCTAssertEqual(AQICategory(aqi: 301), .hazardous)
+    }
+    func testDominantPollutant() {
+        XCTAssertEqual(reading(160, pm25: 160, pm10: 40, oz: 30).dominant, .fineParticles)
+        XCTAssertEqual(reading(120, pm25: 60, pm10: 20, oz: 120).dominant, .ozone)
+        XCTAssertEqual(reading(110, pm25: 50, pm10: 110, oz: 10).dominant, .coarseParticles)
+        XCTAssertEqual(reading(10).dominant, .unknown)
+    }
+    func testAlertNowAndForecast() {
+        let clean = AirQualitySnapshot(current: reading(40), hours: (0..<8).map { reading(40, hour: $0) })
+        XCTAssertNil(clean.alert(now: t0, threshold: 101))
+
+        let smoky = AirQualitySnapshot(current: reading(130, pm25: 130), hours: (0..<8).map { reading(130, pm25: 130, hour: $0) })
+        let a = smoky.alert(now: t0, threshold: 101)
+        XCTAssertEqual(a?.startsNow, true)
+        XCTAssertEqual(a?.title, "Smoky air")
+
+        // Smoke arriving at hour 3: peak is found within the 6-hour lookahead, but isn't "now".
+        let coming = AirQualitySnapshot(current: reading(60),
+                                        hours: (0..<8).map { reading($0 == 3 ? 170 : 60, pm25: $0 == 3 ? 170 : 60, hour: $0) })
+        let c = coming.alert(now: t0, threshold: 101)
+        XCTAssertEqual(c?.startsNow, false)
+        XCTAssertEqual(c?.reading.category, .unhealthy)
+        XCTAssertTrue(c!.body(timeZone: TimeZone(secondsFromGMT: 0)!).contains("expected around"))
+
+        // Beyond the lookahead window is ignored.
+        let far = AirQualitySnapshot(current: reading(60), hours: (0..<12).map { reading($0 == 9 ? 170 : 60, hour: $0) })
+        XCTAssertNil(far.alert(now: t0, threshold: 101))
+    }
+    func testThresholdLevels() {
+        let s = AirQualitySnapshot(current: reading(120, pm25: 120), hours: [])
+        XCTAssertNotNil(s.alert(now: t0, threshold: 101))
+        XCTAssertNil(s.alert(now: t0, threshold: 151))
+    }
+    func testParse() throws {
+        let json = """
+        {"utc_offset_seconds":-21600,
+         "current":{"time":"2026-12-11T02:00","us_aqi":33,"us_aqi_pm2_5":33,"us_aqi_pm10":6,"us_aqi_ozone":17},
+         "hourly":{"time":["2026-12-11T02:00","2026-12-11T03:00"],"us_aqi":[33,155],"us_aqi_pm2_5":[33,155],"us_aqi_pm10":[6,20],"us_aqi_ozone":[17,null]}}
+        """
+        let s = try AirQualityClient.parse(Data(json.utf8))
+        XCTAssertEqual(s.current.aqi, 33)
+        XCTAssertEqual(s.hours.count, 2)
+        XCTAssertEqual(s.hours[1].category, .unhealthy)
+        XCTAssertEqual(s.hours[1].ozoneIndex, 0)   // null sub-index tolerated
+    }
+    func testLive() async throws {
+        let l = Location(name: "St. Louis", latitude: 38.627, longitude: -90.199)
+        let s: AirQualitySnapshot
+        do { s = try await AirQualityClient().fetch(for: l) } catch { throw XCTSkip("offline: \(error)") }
+        XCTAssertGreaterThan(s.current.aqi, 0); XCTAssertFalse(s.hours.isEmpty)
+    }
+}

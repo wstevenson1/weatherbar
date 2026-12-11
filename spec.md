@@ -87,3 +87,6 @@ Opt-in. Notifies once for each NWS winter storm, blizzard, ice storm, heavy/lake
 
 ## Heat alerts
 Opt-in. Notifies once for each NWS heat advisory, watch or warning (including Excessive/Extreme Heat) at the selected US location, with advice matched to the level. Unlike the flood and winter alerts, advisories notify too, since a Heat Advisory is the common actionable level. Same 5-minute alert polling.
+
+## Air quality & wildfire smoke alerts
+Opt-in, worldwide (not US-only). Uses the Open-Meteo air quality API (US AQI, per-pollutant sub-indices). A popover banner appears whenever the current or next-6-hours AQI reaches the chosen level (101 / 151 / 201); with the toggle on, a notification is sent at the start of an episode and again if it worsens to a higher category, at most once per 12 hours otherwise. When fine particles (PM2.5) drive the AQI the alert is titled "Smoky air" (often wildfire smoke); ozone and dust are labelled as such. The data is model-based and cannot confirm that smoke is the source.

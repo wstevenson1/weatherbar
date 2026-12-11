@@ -43,3 +43,4 @@ Legend: [ ] todo, [x] done. Milestone refs in MILESTONES.md.
 - [x] T28 Flood alerts (NWS flood/flash flood watches, warnings, emergencies; safety advice; 5-min polling)
 - [x] T29 Winter storm alerts (NWS winter storm/blizzard/ice storm/extreme cold watches & warnings; advice per type)
 - [x] T30 Heat alerts (NWS heat advisories/watches/warnings incl. excessive/extreme heat; advice per level)
+- [x] T31 Air quality / wildfire smoke alerts (Open-Meteo AQ, US AQI, popover banner, threshold picker)

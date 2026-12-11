@@ -14,6 +14,7 @@ final class WeatherStore: ObservableObject {
 
     @Published var alerts: [SevereAlert] = []
     @Published var storms: [NearbyStorm] = []
+    @Published var airQuality: AirQualitySnapshot?
     @Published var advisor = DressAdvisor() { didSet { persistAdvisor(); scheduleMorningSummary(); scheduleWeeklySummary() } }
 
     @Published var searchResults: [Location] = []
@@ -59,6 +60,11 @@ final class WeatherStore: ObservableObject {
     @AppStorage("heatAlerts") var heatAlerts = false {
         didSet { objectWillChange.send(); if heatAlerts { requestNotificationAccess() }; scheduleAlertPolling() }
     }
+    @AppStorage("airQualityAlerts") var airQualityAlerts = false {
+        didSet { objectWillChange.send(); if airQualityAlerts { requestNotificationAccess() } }
+    }
+    /// US AQI at which the banner/notification appears: 101 (sensitive groups), 151 (unhealthy), 201 (very unhealthy).
+    @AppStorage("airQualityThreshold") var airQualityThreshold = 101 { didSet { objectWillChange.send() } }
     @AppStorage("hurricaneAlerts") var hurricaneAlerts = false { didSet { objectWillChange.send(); if hurricaneAlerts { requestNotificationAccess() } } }
     /// Notify/show storms within this many miles (shown in the user's units in Settings).
     @AppStorage("hurricaneRadiusMiles") var hurricaneRadiusMiles = 500.0 { didSet { objectWillChange.send(); Task { await refreshStorms() } } }
@@ -70,6 +76,7 @@ final class WeatherStore: ObservableObject {
     private let client = OpenMeteoClient()
     private let geocoder = Geocoder()
     private let alertClient = SevereAlertClient()
+    private let airClient = AirQualityClient()
     private let hurricaneClient = HurricaneClient()
     private var alertTimer: Timer?
     private var timer: Timer?
@@ -126,6 +133,7 @@ final class WeatherStore: ObservableObject {
             scheduleWeeklySummary()
             await refreshAlerts(for: loc)
             await refreshStorms()
+            await refreshAirQuality(for: loc)
         } catch {
             errorMessage = (error as? URLError)?.code == .notConnectedToInternet
                 ? "Offline" : error.localizedDescription
@@ -138,7 +146,7 @@ final class WeatherStore: ObservableObject {
 
     private func requestNotificationAccess() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { [weak self] granted, _ in
-            if !granted { Task { @MainActor in self?.rainAlerts = false; self?.severeAlerts = false; self?.windAlerts = false; self?.morningSummary = false; self?.weeklySummary = false; self?.tornadoAlerts = false; self?.floodAlerts = false; self?.winterAlerts = false; self?.heatAlerts = false; self?.hurricaneAlerts = false } }
+            if !granted { Task { @MainActor in self?.rainAlerts = false; self?.severeAlerts = false; self?.windAlerts = false; self?.morningSummary = false; self?.weeklySummary = false; self?.tornadoAlerts = false; self?.floodAlerts = false; self?.winterAlerts = false; self?.heatAlerts = false; self?.airQualityAlerts = false; self?.hurricaneAlerts = false } }
         }
     }
 
@@ -291,6 +299,35 @@ final class WeatherStore: ObservableObject {
         }
     }
 
+    // MARK: Air quality / wildfire smoke
+
+    private func refreshAirQuality(for loc: Location) async {
+        guard let aq = try? await airClient.fetch(for: loc), loc.id == selected?.id else { return }
+        airQuality = aq
+        guard airQualityAlerts,
+              let alert = aq.alert(threshold: Double(airQualityThreshold)) else {
+            // Air cleared: forget the last alert level so the next episode notifies again.
+            if airQualityAlerts { UserDefaults.standard.removeObject(forKey: "lastAirAlertLevel") }
+            return
+        }
+        // Notify on a new episode, or when the category worsens within one; otherwise stay quiet.
+        let levelKey = "lastAirAlertLevel", dateKey = "lastAirAlertDate"
+        let level = alert.reading.category.rawValue
+        let prevLevel = UserDefaults.standard.object(forKey: levelKey) as? Int
+        let prevDate = UserDefaults.standard.object(forKey: dateKey) as? Date
+        let stale = prevDate.map { Date().timeIntervalSince($0) > 12 * 3600 } ?? true
+        guard prevLevel == nil || level > (prevLevel ?? 0) || stale else { return }
+        UserDefaults.standard.set(level, forKey: levelKey)
+        UserDefaults.standard.set(Date(), forKey: dateKey)
+
+        let content = UNMutableNotificationContent()
+        content.title = "\(alert.title) in \(loc.name)"
+        content.body = alert.body(timeZone: snapshot?.timeZone ?? .current)
+        content.sound = .default
+        try? await UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: "air-quality", content: content, trigger: nil))
+    }
+
     // MARK: Hurricane tracker (NHC)
 
     func refreshStorms() async {
@@ -312,7 +349,7 @@ final class WeatherStore: ObservableObject {
     }
 
     func select(_ loc: Location) {
-        selectedID = loc.id; snapshot = nil; alerts = []; storms = []; persist()
+        selectedID = loc.id; snapshot = nil; alerts = []; storms = []; airQuality = nil; persist()
         Task { await refresh() }
     }
 
