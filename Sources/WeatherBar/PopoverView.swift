@@ -17,7 +17,10 @@ struct PopoverView: View {
             Divider()
             FooterBar(pane: $pane)
         }
-        .frame(width: 340)
+        .frame(width: 360)
+        .background(Theme.bg)
+        .environment(\.colorScheme, .dark)
+        .foregroundStyle(.white)
         .onAppear { Task { await store.refresh() } }
     }
 }
@@ -28,31 +31,34 @@ struct WeatherPane: View {
     var body: some View {
         ScrollView {
             if let s = store.snapshot {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 0) {
                     HeaderView(snap: s)
-                    DressCard(advice: s.advice())
-                    HourlyStrip(snap: s)
-                    DailyList(snap: s)
-                    if let e = store.errorMessage {
-                        Label("\(e) — showing last update", systemImage: "wifi.slash")
-                            .font(.caption).foregroundStyle(.orange)
+                    Rectangle().fill(Theme.mint).frame(height: 4)
+                    VStack(alignment: .leading, spacing: 16) {
+                        DressCard(advice: s.advice(), units: s.units)
+                        HourlyStrip(snap: s)
+                        DailyList(snap: s)
+                        if let e = store.errorMessage {
+                            Label("\(e) — showing last update", systemImage: "wifi.slash")
+                                .font(.caption).foregroundStyle(.orange)
+                        }
+                        Text("Updated \(s.fetchedAt.formatted(date: .omitted, time: .shortened)) · Open-Meteo")
+                            .font(.caption2).foregroundStyle(Theme.secondary)
                     }
-                    Text("Updated \(s.fetchedAt.formatted(date: .omitted, time: .shortened)) · Open-Meteo")
-                        .font(.caption2).foregroundStyle(.secondary)
+                    .padding(14)
                 }
-                .padding(14)
             } else {
                 VStack(spacing: 10) {
                     if let e = store.errorMessage {
                         Image(systemName: "exclamationmark.triangle").font(.largeTitle)
                         Text(e).multilineTextAlignment(.center)
                         Button("Retry") { Task { await store.refresh() } }
-                    } else { ProgressView(); Text("Loading weather…").foregroundStyle(.secondary) }
+                    } else { ProgressView(); Text("Loading weather…").foregroundStyle(Theme.secondary) }
                 }
                 .frame(maxWidth: .infinity, minHeight: 240)
             }
         }
-        .frame(height: 560)
+        .frame(height: 580)
     }
 }
 
@@ -61,53 +67,72 @@ struct HeaderView: View {
     var body: some View {
         let c = snap.current
         VStack(spacing: 8) {
-            HStack(alignment: .center, spacing: 14) {
+            HStack(alignment: .center, spacing: 12) {
                 Image(systemName: c.condition.symbol(isDay: c.isDay))
-                    .font(.system(size: 34)).symbolRenderingMode(.multicolor).frame(width: 44)
-                Text("\(Int(c.temperature.rounded()))°").font(.system(size: 64, weight: .light))
+                    .font(.system(size: 36)).symbolRenderingMode(.multicolor).frame(width: 46)
+                Text("\(Int(c.temperature.rounded()))°").font(.system(size: 68, weight: .medium))
                 Spacer()
-                VStack(alignment: .leading, spacing: 2) {
-                    stat("FEELS LIKE", "\(Int(c.feelsLike.rounded()))°")
-                    stat("PRECIP", "\(Int((snap.days.first?.precipProbability ?? 0).rounded()))%")
-                    stat("WIND", "\(Int(c.windSpeed.rounded())) (\(Int(c.windGust.rounded()))) \(c.windCompass)")
-                    stat("HUMIDITY", "\(Int(c.humidity.rounded()))%")
-                }.font(.caption)
+                VStack(alignment: .leading, spacing: 3) {
+                    stat("FEELS LIKE", "\(Int(c.feelsLike.rounded()))°", Theme.temp(c.feelsLike, snap.units))
+                    stat("PRECIP", "\(Int((snap.days.first?.precipProbability ?? 0).rounded()))%", Theme.rain)
+                    stat("WIND", "\(Int(c.windSpeed.rounded())) (\(Int(c.windGust.rounded()))) \(c.windCompass)", .white)
+                    stat("HUMIDITY", "\(Int(c.humidity.rounded()))%", .white)
+                }.font(.system(size: 12, weight: .semibold))
             }
-            Text(c.condition.text + (c.isDay ? " today" : " tonight")).font(.headline)
+            Text(c.condition.text + (c.isDay ? " today" : " tonight")).font(.title3.weight(.bold))
             if let d = snap.days.first, let sr = d.sunrise, let ss = d.sunset {
-                Text("↑ \(clock(sr, snap.timeZone)) · ↓ \(clock(ss, snap.timeZone)) · \(Int(d.high.rounded()))°↑ \(Int(d.low.rounded()))°↓")
-                    .font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 10) {
+                    Label(clock(sr, snap.timeZone), systemImage: "sunrise.fill").foregroundStyle(Theme.hot)
+                    Label(clock(ss, snap.timeZone), systemImage: "sunset.fill").foregroundStyle(Color(red: 1, green: 0.55, blue: 0.55))
+                    Text("\(Int(d.high.rounded()))°↑").foregroundStyle(Theme.temp(d.high, snap.units))
+                    Text("\(Int(d.low.rounded()))°↓").foregroundStyle(Theme.temp(d.low, snap.units))
+                }
+                .font(.system(size: 12, weight: .semibold))
             }
         }
+        .padding(.horizontal, 14).padding(.top, 18).padding(.bottom, 14)
+        .frame(maxWidth: .infinity)
+        .background(LinearGradient(colors: Theme.sky(c.condition, isDay: c.isDay), startPoint: .top, endPoint: .bottom))
+        .shadow(radius: 0)
     }
-    func stat(_ k: String, _ v: String) -> some View {
-        HStack(spacing: 4) { Text(k).foregroundStyle(.secondary); Text(v).bold() }
+    func stat(_ k: String, _ v: String, _ color: Color) -> some View {
+        HStack(spacing: 5) { Text(k).foregroundStyle(.white.opacity(0.75)); Text(v).foregroundStyle(color) }
     }
 }
 
 struct DressCard: View {
     let advice: DressAdvice
+    let units: Units
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Image(systemName: advice.level.symbol).font(.title2).foregroundStyle(.tint).frame(width: 30)
-                VStack(alignment: .leading) {
-                    Text("Wear: \(advice.level.title)").font(.headline)
-                    Text(advice.reason).font(.caption).foregroundStyle(.secondary)
+        let tint = Theme.level(advice.level)
+        let umbrellaTint: Color = advice.umbrella == .no ? Color.white.opacity(0.6) : Color(red: 0.4, green: 0.75, blue: 1.0)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Image(systemName: advice.level.symbol).font(.title2).foregroundStyle(tint).frame(width: 30)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Wear: \(advice.level.title)").font(.headline).foregroundStyle(tint)
+                    Text(advice.reason).font(.caption).foregroundStyle(Theme.secondary)
                 }
             }
             if !advice.accessories.isEmpty {
-                Text(advice.accessories.joined(separator: " · ")).font(.caption)
+                HStack(spacing: 6) {
+                    ForEach(advice.accessories, id: \.self) { a in
+                        Text(a).font(.caption.weight(.semibold)).padding(.horizontal, 8).padding(.vertical, 3)
+                            .background(tint.opacity(0.22), in: Capsule()).foregroundStyle(tint)
+                    }
+                }
             }
-            HStack {
-                Image(systemName: advice.umbrella.symbol)
-                    .foregroundStyle(advice.umbrella == .no ? Color.secondary : Color.blue).frame(width: 30)
-                Text(advice.umbrellaText).font(.callout)
+            HStack(spacing: 10) {
+                Image(systemName: advice.umbrella.symbol).font(.title3).foregroundStyle(umbrellaTint).frame(width: 30)
+                Text(advice.umbrellaText).font(.callout.weight(.medium)).foregroundStyle(advice.umbrella == .no ? Theme.secondary : umbrellaTint)
             }
+            .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+            .background(umbrellaTint.opacity(advice.umbrella == .no ? 0.08 : 0.18), in: RoundedRectangle(cornerRadius: 8))
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(tint.opacity(0.5), lineWidth: 1))
     }
 }
 
@@ -115,37 +140,50 @@ struct HourlyStrip: View {
     let snap: WeatherSnapshot
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 14) {
-                ForEach(snap.upcomingHours()) { h in
-                    VStack(spacing: 4) {
+            HStack(spacing: 12) {
+                ForEach(Array(snap.upcomingHours().enumerated()), id: \.element.id) { i, h in
+                    VStack(spacing: 5) {
                         Text(hourLabel(h.time, snap.timeZone))
-                            .font(.caption2).foregroundStyle(.secondary)
-                        Image(systemName: h.condition.symbol(isDay: h.isDay)).symbolRenderingMode(.multicolor)
-                        Text("\(Int(h.temperature.rounded()))°").font(.callout.monospacedDigit())
-                        Text(h.precipProbability >= 10 ? "\(Int(h.precipProbability))%" : " ")
-                            .font(.caption2).foregroundStyle(.blue)
+                            .font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.secondary)
+                        Image(systemName: h.condition.symbol(isDay: h.isDay)).symbolRenderingMode(.multicolor).font(.title3)
+                        Text("\(Int(h.temperature.rounded()))°")
+                            .font(.system(size: i == 0 ? 17 : 15, weight: i == 0 ? .heavy : .semibold).monospacedDigit())
+                            .foregroundStyle(Theme.temp(h.temperature, snap.units))
+                        Text(h.precipProbability >= 10 ? "\(Int(h.precipProbability))%" : "·")
+                            .font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.precip(h.precipProbability))
                     }
+                    .frame(minWidth: 34)
                 }
             }
+            .padding(.vertical, 6).padding(.horizontal, 4)
         }
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
     }
 }
 
 struct DailyList: View {
     let snap: WeatherSnapshot
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 0) {
             ForEach(Array(snap.days.enumerated()), id: \.element.id) { i, d in
-                HStack {
-                    Image(systemName: d.condition.symbol()).symbolRenderingMode(.multicolor).frame(width: 28)
-                    Text(i == 0 ? "Today" : weekday(d.date)).lineLimit(1).minimumScaleFactor(0.8).frame(width: 84, alignment: .leading)
-                    Text(d.condition.text).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                HStack(spacing: 8) {
+                    Image(systemName: d.condition.symbol()).symbolRenderingMode(.multicolor).font(.title3).frame(width: 28)
+                    Text(i == 0 ? "Today" : weekday(d.date)).font(.system(size: 14, weight: .bold))
+                        .lineLimit(1).minimumScaleFactor(0.8).frame(width: 76, alignment: .leading)
+                    Text(d.condition.text).font(.caption).foregroundStyle(Theme.secondary).lineLimit(1).minimumScaleFactor(0.75)
                     Spacer()
-                    Text("\(Int(d.high.rounded()))↑ \(Int(d.low.rounded()))↓").monospacedDigit()
-                    Text("\(Int(d.precipProbability))%").font(.caption).foregroundStyle(.blue).frame(width: 34, alignment: .trailing)
+                    Text("\(Int(d.high.rounded()))↑").foregroundStyle(Theme.temp(d.high, snap.units))
+                    Text("\(Int(d.low.rounded()))↓").foregroundStyle(Theme.temp(d.low, snap.units))
+                    Text("\(Int(d.precipProbability))%").font(.caption.weight(.bold))
+                        .foregroundStyle(Theme.precip(d.precipProbability)).frame(width: 34, alignment: .trailing)
                 }
+                .font(.system(size: 14, weight: .semibold).monospacedDigit())
+                .padding(.vertical, 7).padding(.horizontal, 10)
+                .background(i % 2 == 0 ? Color.white.opacity(0.05) : Color.clear)
             }
         }
+        .background(Theme.card.opacity(0.4), in: RoundedRectangle(cornerRadius: 12))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
     }
     func weekday(_ d: Date) -> String {
         var f = Date.FormatStyle().weekday(.wide); f.timeZone = snap.timeZone
@@ -210,7 +248,7 @@ struct AddLocationPane: View {
             Spacer()
             Button("Cancel", action: done)
         }
-        .padding(14).frame(height: 560, alignment: .top)
+        .padding(14).frame(height: 580, alignment: .top)
     }
 }
 
@@ -246,7 +284,7 @@ struct SettingsPane: View {
             }
         }
         .formStyle(.grouped)
-        .frame(height: 560, alignment: .top)
+        .frame(height: 580, alignment: .top)
     }
 }
 
@@ -256,4 +294,53 @@ func clock(_ d: Date, _ tz: TimeZone) -> String {
 }
 func hourLabel(_ d: Date, _ tz: TimeZone) -> String {
     var f = Date.FormatStyle(timeZone: tz).hour(.defaultDigits(amPM: .abbreviated)); f.locale = Locale(identifier: "en_US"); return d.formatted(f)
+}
+
+
+// MARK: - Theme
+
+enum Theme {
+    static let bg = Color(red: 0.13, green: 0.13, blue: 0.15)
+    static let card = Color.white.opacity(0.09)
+    static let mint = Color(red: 0.45, green: 0.95, blue: 0.75)
+    static let secondary = Color.white.opacity(0.72)
+    static let rain = Color(red: 0.40, green: 0.78, blue: 1.0)
+    static let hot = Color(red: 1.0, green: 0.62, blue: 0.30)
+    static let cold = Color(red: 0.55, green: 0.80, blue: 1.0)
+
+    static func sky(_ c: WeatherCondition, isDay: Bool) -> [Color] {
+        func rgb(_ r: Double, _ g: Double, _ b: Double) -> Color { Color(red: r/255, green: g/255, blue: b/255) }
+        if c.isSnow { return isDay ? [rgb(120,150,185), rgb(190,210,230)] : [rgb(50,60,95), rgb(100,115,150)] }
+        if c.isRain || c.code >= 95 { return isDay ? [rgb(70,90,120), rgb(125,145,165)] : [rgb(30,38,66), rgb(70,82,110)] }
+        if c.code == 3 || c.code == 45 || c.code == 48 { return isDay ? [rgb(95,115,140), rgb(155,170,185)] : [rgb(38,42,75), rgb(85,90,125)] }
+        return isDay ? [rgb(35,120,215), rgb(120,195,245)] : [rgb(30,20,80), rgb(75,50,140)]
+    }
+
+    /// Color a temperature by how warm it is (input is converted to °F).
+    static func temp(_ value: Double, _ units: Units) -> Color {
+        let f = units.toFahrenheit(value)
+        switch f {
+        case ..<20: return Color(red: 0.60, green: 0.70, blue: 1.0)
+        case ..<35: return Color(red: 0.50, green: 0.82, blue: 1.0)
+        case ..<50: return Color(red: 0.45, green: 0.92, blue: 0.90)
+        case ..<65: return Color(red: 0.70, green: 0.95, blue: 0.50)
+        case ..<78: return Color(red: 1.0, green: 0.88, blue: 0.40)
+        case ..<90: return Color(red: 1.0, green: 0.65, blue: 0.30)
+        default: return Color(red: 1.0, green: 0.42, blue: 0.35)
+        }
+    }
+
+    static func level(_ l: ClothingLevel) -> Color {
+        switch l {
+        case .tshirt: return Color(red: 1.0, green: 0.72, blue: 0.30)
+        case .lightLayer: return Color(red: 0.95, green: 0.85, blue: 0.40)
+        case .lightJacket: return Color(red: 0.55, green: 0.90, blue: 0.55)
+        case .heavyJacket: return Color(red: 0.40, green: 0.75, blue: 1.0)
+        case .winterCoat: return Color(red: 0.70, green: 0.65, blue: 1.0)
+        }
+    }
+
+    static func precip(_ p: Double) -> Color {
+        p >= 40 ? Color(red: 0.35, green: 0.70, blue: 1.0) : (p >= 20 ? rain : Color.white.opacity(0.5))
+    }
 }
