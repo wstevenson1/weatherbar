@@ -102,3 +102,6 @@ Opt-in. From 3 PM onward, one notification per evening when the forecast overnig
 
 ## Tomorrow preview
 Opt-in evening notification (default 8 PM) with tomorrow's conditions, high/low (noting a change of 5° or more versus today), what to wear and umbrella advice. Scheduled like the morning summary and rebuilt after every refresh. Not affected by quiet hours.
+
+## 15-minute rain alert
+Opt-in. While enabled, 15-minute precipitation is checked every 5 minutes. If it is dry now and a 15-minute slot ending within the next 30 minutes reaches 0.1 mm, a notification such as "Rain starting in about 15 minutes (moderate) — grab an umbrella" is sent (snow is worded separately), at most once per 90 minutes and respecting quiet hours. 15-minute data is native in the US, central Europe and Japan; elsewhere it is interpolated from hourly data and less precise.

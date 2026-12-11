@@ -81,6 +81,9 @@ final class WeatherStore: ObservableObject {
     @AppStorage("freezeAlerts") var freezeAlerts = false { didSet { objectWillChange.send(); if freezeAlerts { requestNotificationAccess() } } }
     /// 32 = warn for freezing only; 36 = also warn for frost.
     @AppStorage("freezeThresholdF") var freezeThresholdF = 32 { didSet { objectWillChange.send() } }
+    @AppStorage("rainSoonAlerts") var rainSoonAlerts = false {
+        didSet { objectWillChange.send(); if rainSoonAlerts { requestNotificationAccess() }; scheduleAlertPolling() }
+    }
     @AppStorage("hurricaneAlerts") var hurricaneAlerts = false { didSet { objectWillChange.send(); if hurricaneAlerts { requestNotificationAccess() } } }
     /// Notify/show storms within this many miles (shown in the user's units in Settings).
     @AppStorage("hurricaneRadiusMiles") var hurricaneRadiusMiles = 500.0 { didSet { objectWillChange.send(); Task { await refreshStorms() } } }
@@ -92,6 +95,7 @@ final class WeatherStore: ObservableObject {
     private let client = OpenMeteoClient()
     private let geocoder = Geocoder()
     private let alertClient = SevereAlertClient()
+    private let nowcastClient = NowcastClient()
     private let airClient = AirQualityClient()
     private let hurricaneClient = HurricaneClient()
     private var alertTimer: Timer?
@@ -191,7 +195,7 @@ final class WeatherStore: ObservableObject {
 
     private func requestNotificationAccess() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { [weak self] granted, _ in
-            if !granted { Task { @MainActor in self?.rainAlerts = false; self?.severeAlerts = false; self?.windAlerts = false; self?.morningSummary = false; self?.weeklySummary = false; self?.tomorrowPreview = false; self?.tornadoAlerts = false; self?.floodAlerts = false; self?.winterAlerts = false; self?.heatAlerts = false; self?.airQualityAlerts = false; self?.uvAlerts = false; self?.freezeAlerts = false; self?.hurricaneAlerts = false } }
+            if !granted { Task { @MainActor in self?.rainAlerts = false; self?.severeAlerts = false; self?.windAlerts = false; self?.morningSummary = false; self?.weeklySummary = false; self?.tomorrowPreview = false; self?.tornadoAlerts = false; self?.floodAlerts = false; self?.winterAlerts = false; self?.heatAlerts = false; self?.airQualityAlerts = false; self?.uvAlerts = false; self?.freezeAlerts = false; self?.rainSoonAlerts = false; self?.hurricaneAlerts = false } }
         }
     }
 
@@ -360,13 +364,37 @@ final class WeatherStore: ObservableObject {
 
     // MARK: Alert polling (tornado warnings are short-lived, so poll faster than the forecast)
 
+    private var nwsAlertsEnabled: Bool { severeAlerts || tornadoAlerts || floodAlerts || winterAlerts || heatAlerts }
+
+    // MARK: 15-minute rain alert
+
+    private static let rainSoonInterval: TimeInterval = 90 * 60
+
+    /// Notifies when rain is about to start (dry now, wet within ~30 min). At most once per 90 minutes.
+    private func checkRainSoon(for loc: Location) async {
+        guard rainSoonAlerts, !isQuiet(),
+              let nowcast = try? await nowcastClient.fetch(for: loc), loc.id == selected?.id,
+              let alert = nowcast.alert() else { return }
+        let key = "lastRainSoonAlert"
+        if let last = UserDefaults.standard.object(forKey: key) as? Date,
+           Date().timeIntervalSince(last) < Self.rainSoonInterval { return }
+        UserDefaults.standard.set(Date(), forKey: key)
+        let content = UNMutableNotificationContent()
+        content.title = "\(alert.isSnow ? "🌨️" : "🌧️") \(alert.title) — \(loc.name)"
+        content.body = alert.body
+        content.sound = .default
+        try? await UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: "rain-soon", content: content, trigger: nil))
+    }
+
     private func scheduleAlertPolling() {
         alertTimer?.invalidate(); alertTimer = nil
-        guard severeAlerts || tornadoAlerts || floodAlerts || winterAlerts || heatAlerts else { return }
+        guard nwsAlertsEnabled || rainSoonAlerts else { return }
         alertTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self, let loc = self.selected else { return }
-                await self.refreshAlerts(for: loc)
+                if self.nwsAlertsEnabled { await self.refreshAlerts(for: loc) }
+                if self.rainSoonAlerts { await self.checkRainSoon(for: loc) }
             }
         }
     }

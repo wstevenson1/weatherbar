@@ -646,3 +646,53 @@ final class TomorrowPreviewTests: XCTestCase {
             .tomorrowPreview(firedAt: day0.addingTimeInterval(eight), locationName: "X"))
     }
 }
+
+
+final class RainNowcastTests: XCTestCase {
+    let t0 = Date(timeIntervalSince1970: 1_796_976_000)   // 2026-12-11 08:00 UTC
+    func slot(_ minutesAfter: Int, _ mm: Double, code: Int = 61) -> NowcastSlot {
+        NowcastSlot(time: t0.addingTimeInterval(Double(minutesAfter) * 60), precipMm: mm, weatherCode: code)
+    }
+
+    func testRainStartingSoon() throws {
+        // Dry now; the slot ending at +30 min (covering +15…+30) is wet → starts in ~15 minutes.
+        let n = Nowcast(currentMm: 0, slots: [slot(0, 0), slot(15, 0), slot(30, 0.6), slot(45, 1.0)])
+        let a = try XCTUnwrap(n.alert(now: t0))
+        XCTAssertEqual(a.minutes, 15)
+        XCTAssertEqual(a.intensity, .moderate)
+        XCTAssertEqual(a.body, "Rain starting in about 15 minutes (moderate) — grab an umbrella.")
+        XCTAssertFalse(a.isSnow)
+    }
+    func testStartingNow() throws {
+        let a = try XCTUnwrap(Nowcast(currentMm: 0, slots: [slot(15, 0.2)]).alert(now: t0))
+        XCTAssertEqual(a.minutes, 0)
+        XCTAssertTrue(a.body.contains("starting now (light)"), a.body)
+    }
+    func testAlreadyRainingOrBeyondWindowOrTooLight() {
+        XCTAssertNil(Nowcast(currentMm: 0.4, slots: [slot(15, 0.6)]).alert(now: t0))          // already raining
+        XCTAssertNil(Nowcast(currentMm: 0, slots: [slot(45, 2.0)]).alert(now: t0))            // too far ahead
+        XCTAssertNil(Nowcast(currentMm: 0, slots: [slot(15, 0.05)]).alert(now: t0))           // below threshold
+        XCTAssertNil(Nowcast(currentMm: 0, slots: [slot(-15, 3.0)]).alert(now: t0))           // in the past
+    }
+    func testSnowAndHeavy() throws {
+        let a = try XCTUnwrap(Nowcast(currentMm: 0, slots: [slot(30, 2.5, code: 73)]).alert(now: t0))
+        XCTAssertTrue(a.isSnow); XCTAssertEqual(a.intensity, .heavy)
+        XCTAssertEqual(a.title, "Snow starting soon")
+        XCTAssertTrue(a.body.contains("bring a hood"))
+    }
+    func testParse() throws {
+        let json = """
+        {"utc_offset_seconds":0,"current":{"time":"2026-12-11T08:00","precipitation":0.0},
+         "minutely_15":{"time":["2026-12-11T08:00","2026-12-11T08:15"],"precipitation":[0.0,null],"weather_code":[3,61]}}
+        """
+        let n = try NowcastClient.parse(Data(json.utf8))
+        XCTAssertEqual(n.slots.count, 2); XCTAssertEqual(n.slots[1].precipMm, 0)   // null tolerated
+        XCTAssertEqual(n.slots[0].time, t0)
+    }
+    func testLive() async throws {
+        let l = Location(name: "St. Louis", latitude: 38.627, longitude: -90.199)
+        let n: Nowcast
+        do { n = try await NowcastClient().fetch(for: l) } catch { throw XCTSkip("offline: \(error)") }
+        XCTAssertFalse(n.slots.isEmpty)
+    }
+}

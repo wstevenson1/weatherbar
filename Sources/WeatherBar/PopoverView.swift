@@ -313,6 +313,7 @@ struct SettingsPane: View {
                     Text(store.units == .imperial ? "36°F or below (frost)" : "2°C or below (frost)").tag(36)
                 }
             }
+            Toggle("Rain starting soon (15-minute alert)", isOn: Binding(get: { store.rainSoonAlerts }, set: { store.rainSoonAlerts = $0 }))
             Toggle("Rain alerts (notify when rain is likely soon)", isOn: Binding(get: { store.rainAlerts }, set: { store.rainAlerts = $0 }))
             Toggle("Wind alerts (notify when gusts are strong)", isOn: Binding(get: { store.windAlerts }, set: { store.windAlerts = $0 }))
             if store.windAlerts {
