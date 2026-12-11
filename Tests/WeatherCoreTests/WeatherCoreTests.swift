@@ -102,7 +102,7 @@ final class LiveTests: XCTestCase {
         let loc = try XCTUnwrap(locs.first)
         XCTAssertTrue(loc.displayName.contains("MO"))
         let snap = try await OpenMeteoClient().fetch(loc, units: .imperial)
-        XCTAssertEqual(snap.days.count, 7)
+        XCTAssertEqual(snap.days.count, 14)
         XCTAssertGreaterThanOrEqual(snap.hours.count, 24)
         XCTAssertTrue(snap.hours.contains { $0.windGust > 0 }, "hourly gusts should be populated")
         print("LIVE:", loc.displayName, snap.current.temperature, snap.current.condition.text, snap.advice())
@@ -237,5 +237,46 @@ final class MorningSummaryTests: XCTestCase {
     }
     func testOutsideForecastReturnsNil() {
         XCTAssertNil(snap().morningSummary(for: day0.addingTimeInterval(10 * 86400), locationName: "X"))
+    }
+}
+
+
+final class WeeklySummaryTests: XCTestCase {
+    // 2026-12-11 (Friday) 00:00 UTC
+    let day0 = Date(timeIntervalSince1970: 1_796_947_200)
+
+    func snap(days n: Int = 14) -> WeatherSnapshot {
+        let highs: [Double] = [50, 38, 45, 57, 52, 40, 36, 44, 46, 48, 50, 52, 54, 56]
+        let lows: [Double] = [35, 28, 33, 41, 38, 30, 26, 31, 33, 35, 36, 37, 38, 39]
+        let probs: [Double] = [10, 5, 70, 80, 10, 0, 0, 20, 10, 10, 10, 10, 10, 10]
+        let codes: [Int] = [3, 0, 63, 61, 3, 73, 0, 3, 3, 3, 3, 3, 3, 3]
+        let days = (0..<n).map { d in
+            DayPoint(date: day0.addingTimeInterval(Double(d) * 86400), high: highs[d], low: lows[d],
+                     precipProbability: probs[d], weatherCode: codes[d], windMax: 10, sunrise: nil, sunset: nil)
+        }
+        let cur = CurrentConditions(temperature: 40, feelsLike: 40, humidity: 50, windSpeed: 5, windGust: 8,
+                                    windDirection: 0, weatherCode: 3, isDay: true, precipitation: 0)
+        return WeatherSnapshot(current: cur, hours: [], days: days, units: .imperial,
+                               timeZone: TimeZone(secondsFromGMT: 0)!, fetchedAt: day0)
+    }
+
+    func testEveningFireStartsNextDay() throws {
+        // Sunday Dec 13, 6 PM → week = Mon Dec 14 … Sun Dec 20 (indices 3…9)
+        let fire = day0.addingTimeInterval((2 * 24 + 18) * 3600)
+        let s = try XCTUnwrap(snap().weeklySummary(firedAt: fire, locationName: "St. Louis"))
+        XCTAssertEqual(s.title, "Week ahead — St. Louis")
+        XCTAssertTrue(s.body.contains("Highs 36°–57°"), s.body)     // idx 3..9 → min 36 (Dec 17), max 57 (Dec 14)
+        XCTAssertTrue(s.body.contains("Umbrella days: Mon."), s.body) // idx3 = Mon 80%; Sun/Tue-after not wet
+        XCTAssertTrue(s.body.contains("Snow: Wed."), s.body)
+        XCTAssertTrue(s.body.contains("Warmest Mon (57°)"), s.body)
+        XCTAssertTrue(s.body.contains("coldest Thu (26°)"), s.body)
+    }
+    func testMorningFireIncludesThatDay() throws {
+        let fire = day0.addingTimeInterval(8 * 3600) // Friday 8 AM → starts Fri
+        let s = try XCTUnwrap(snap().weeklySummary(firedAt: fire, locationName: "X"))
+        XCTAssertTrue(s.body.contains("Umbrella days: Sun, Mon."), s.body)
+    }
+    func testNotEnoughDaysReturnsNil() {
+        XCTAssertNil(snap(days: 4).weeklySummary(firedAt: day0.addingTimeInterval(18 * 3600 + 86400 * 2), locationName: "X"))
     }
 }

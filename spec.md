@@ -69,3 +69,6 @@ Opt-in toggle in Settings with an editable gust threshold (default 30 mph). Afte
 
 ## Morning summary
 Opt-in daily notification at a user-chosen time (default 7:30 AM): conditions, high/low, what to wear, umbrella advice. Scheduled as a local calendar notification and rebuilt from the latest forecast after every refresh, so it still delivers if the app is asleep; text is at most one refresh interval old.
+
+## Weekly summary
+Opt-in notification on a chosen weekday/time (default Sunday 6 PM): temperature ranges, umbrella days, snow days, warmest/coldest day for the next 7 days. Same scheduling model as the morning summary. The forecast is now fetched for 14 days (so a summary several days out still has a full week); the popover shows 7.

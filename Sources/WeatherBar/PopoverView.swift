@@ -166,7 +166,7 @@ struct DailyList: View {
     let snap: WeatherSnapshot
     var body: some View {
         VStack(spacing: 0) {
-            ForEach(Array(snap.days.enumerated()), id: \.element.id) { i, d in
+            ForEach(Array(snap.days.prefix(7).enumerated()), id: \.element.id) { i, d in
                 HStack(spacing: 8) {
                     Image(systemName: d.condition.symbol()).symbolRenderingMode(.multicolor).font(.title3).frame(width: 28)
                     Text(i == 0 ? "Today" : weekday(d.date)).font(.system(size: 14, weight: .bold))
@@ -276,6 +276,18 @@ struct SettingsPane: View {
                                                  minute: store.morningSummaryMinutes % 60, second: 0, of: Date()) ?? Date() },
                     set: { let c = Calendar.current.dateComponents([.hour, .minute], from: $0)
                            store.morningSummaryMinutes = (c.hour ?? 7) * 60 + (c.minute ?? 30) }),
+                    displayedComponents: .hourAndMinute)
+            }
+            Toggle("Weekly forecast summary", isOn: Binding(get: { store.weeklySummary }, set: { store.weeklySummary = $0 }))
+            if store.weeklySummary {
+                Picker("Day", selection: Binding(get: { store.weeklySummaryWeekday }, set: { store.weeklySummaryWeekday = $0 })) {
+                    ForEach(Array(Calendar.current.weekdaySymbols.enumerated()), id: \.offset) { i, n in Text(n).tag(i + 1) }
+                }
+                DatePicker("Send at", selection: Binding(
+                    get: { Calendar.current.date(bySettingHour: store.weeklySummaryMinutes / 60,
+                                                 minute: store.weeklySummaryMinutes % 60, second: 0, of: Date()) ?? Date() },
+                    set: { let c = Calendar.current.dateComponents([.hour, .minute], from: $0)
+                           store.weeklySummaryMinutes = (c.hour ?? 18) * 60 + (c.minute ?? 0) }),
                     displayedComponents: .hourAndMinute)
             }
             Toggle("Rain alerts (notify when rain is likely soon)", isOn: Binding(get: { store.rainAlerts }, set: { store.rainAlerts = $0 }))

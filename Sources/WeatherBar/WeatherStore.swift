@@ -13,7 +13,7 @@ final class WeatherStore: ObservableObject {
     @Published var errorMessage: String?
 
     @Published var alerts: [SevereAlert] = []
-    @Published var advisor = DressAdvisor() { didSet { persistAdvisor(); scheduleMorningSummary() } }
+    @Published var advisor = DressAdvisor() { didSet { persistAdvisor(); scheduleMorningSummary(); scheduleWeeklySummary() } }
 
     @Published var searchResults: [Location] = []
     @Published var searchError: String?
@@ -34,6 +34,17 @@ final class WeatherStore: ObservableObject {
     /// Minutes after midnight, local time. Default 7:30 AM.
     @AppStorage("morningSummaryMinutes") var morningSummaryMinutes = 450 {
         didSet { objectWillChange.send(); scheduleMorningSummary() }
+    }
+    @AppStorage("weeklySummary") var weeklySummary = false {
+        didSet { objectWillChange.send(); if weeklySummary { requestNotificationAccess() }; scheduleWeeklySummary() }
+    }
+    /// 1 = Sunday … 7 = Saturday (Calendar weekday numbering). Default Sunday.
+    @AppStorage("weeklySummaryWeekday") var weeklySummaryWeekday = 1 {
+        didSet { objectWillChange.send(); scheduleWeeklySummary() }
+    }
+    /// Minutes after midnight, local time. Default 6:00 PM.
+    @AppStorage("weeklySummaryMinutes") var weeklySummaryMinutes = 1080 {
+        didSet { objectWillChange.send(); scheduleWeeklySummary() }
     }
     @AppStorage("showMenuBarTemp") var showMenuBarTemp = true { didSet { objectWillChange.send() } }
 
@@ -93,6 +104,7 @@ final class WeatherStore: ObservableObject {
             maybeNotifyRain(s, location: loc)
             maybeNotifyWind(s, location: loc)
             scheduleMorningSummary()
+            scheduleWeeklySummary()
             await refreshAlerts(for: loc)
         } catch {
             errorMessage = (error as? URLError)?.code == .notConnectedToInternet
@@ -106,7 +118,7 @@ final class WeatherStore: ObservableObject {
 
     private func requestNotificationAccess() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { [weak self] granted, _ in
-            if !granted { Task { @MainActor in self?.rainAlerts = false; self?.severeAlerts = false; self?.windAlerts = false; self?.morningSummary = false } }
+            if !granted { Task { @MainActor in self?.rainAlerts = false; self?.severeAlerts = false; self?.windAlerts = false; self?.morningSummary = false; self?.weeklySummary = false } }
         }
     }
 
@@ -153,6 +165,30 @@ final class WeatherStore: ObservableObject {
         var comps = DateComponents(hour: morningSummaryMinutes / 60, minute: morningSummaryMinutes % 60)
         guard let fire = cal.nextDate(after: Date(), matching: comps, matchingPolicy: .nextTime),
               let summary = s.morningSummary(for: fire, locationName: loc.name, advisor: advisor) else { return }
+
+        comps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: fire)
+        let content = UNMutableNotificationContent()
+        content.title = summary.title
+        content.body = summary.body
+        content.sound = .default
+        center.add(UNNotificationRequest(identifier: id, content: content,
+                                         trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false))) { _ in }
+    }
+
+    // MARK: Weekly summary
+
+    /// (Re)schedules the next weekly summary from the latest forecast; see `scheduleMorningSummary`.
+    func scheduleWeeklySummary() {
+        let center = UNUserNotificationCenter.current()
+        let id = "weekly-summary"
+        center.removePendingNotificationRequests(withIdentifiers: [id])
+        guard weeklySummary, let s = snapshot, let loc = selected else { return }
+
+        let cal = Calendar.current
+        var comps = DateComponents(hour: weeklySummaryMinutes / 60, minute: weeklySummaryMinutes % 60,
+                                   weekday: weeklySummaryWeekday)
+        guard let fire = cal.nextDate(after: Date(), matching: comps, matchingPolicy: .nextTime),
+              let summary = s.weeklySummary(firedAt: fire, locationName: loc.name, advisor: advisor) else { return }
 
         comps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: fire)
         let content = UNMutableNotificationContent()

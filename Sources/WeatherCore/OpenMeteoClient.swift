@@ -64,7 +64,7 @@ public struct OpenMeteoClient: Sendable {
             .init(name: "temperature_unit", value: units.apiTemp),
             .init(name: "wind_speed_unit", value: units.apiWind),
             .init(name: "timezone", value: "auto"),
-            .init(name: "forecast_days", value: "7"),
+            .init(name: "forecast_days", value: "14"),
         ]
         return c.url!
     }
