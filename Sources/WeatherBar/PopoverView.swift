@@ -138,7 +138,7 @@ struct DailyList: View {
             ForEach(Array(snap.days.enumerated()), id: \.element.id) { i, d in
                 HStack {
                     Image(systemName: d.condition.symbol()).symbolRenderingMode(.multicolor).frame(width: 28)
-                    Text(i == 0 ? "Today" : weekday(d.date)).frame(width: 60, alignment: .leading)
+                    Text(i == 0 ? "Today" : weekday(d.date)).lineLimit(1).minimumScaleFactor(0.8).frame(width: 84, alignment: .leading)
                     Text(d.condition.text).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     Spacer()
                     Text("\(Int(d.high.rounded()))↑ \(Int(d.low.rounded()))↓").monospacedDigit()
