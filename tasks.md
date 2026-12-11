@@ -40,3 +40,4 @@ Legend: [ ] todo, [x] done. Milestone refs in MILESTONES.md.
 - [x] T25 Daily morning summary notification (opt-in, time picker, rescheduled after every refresh)
 - [x] T26 Weekly forecast summary notification (opt-in, weekday + time pickers; fetch 14 days, UI shows 7)
 - [x] T27 Tornado alerts (NWS watches/warnings, shelter advice, 5-min alert polling) and hurricane tracker (NHC feed, radius, banner + notification on approach/upgrade)
+- [x] T28 Flood alerts (NWS flood/flash flood watches, warnings, emergencies; safety advice; 5-min polling)

@@ -78,3 +78,6 @@ Opt-in. Notifies once for each NWS Tornado Watch/Warning at the selected US loca
 
 ## Hurricane tracker
 Opt-in. Reads the National Hurricane Center active-storms feed (Atlantic + East/Central Pacific). Storms within a configurable radius (default 500 mi) appear as a popover banner; with the toggle on, a notification fires when a storm first enters the radius and again when it strengthens (e.g. tropical storm to hurricane, or to a higher category). The feed is empty out of season.
+
+## Flood alerts
+Opt-in. Notifies once for each NWS flood or flash flood watch, warning or emergency (including coastal/lakeshore flood) at the selected US location, with safety advice ("turn around, don't drown"). Advisories and statements appear in the popover banner only. Uses the same 5-minute alert polling as tornado alerts.

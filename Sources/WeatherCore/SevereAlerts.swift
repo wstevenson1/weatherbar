@@ -25,6 +25,20 @@ public struct SevereAlert: Sendable, Equatable, Identifiable {
     public var isTornadoWarning: Bool { isTornado && event.localizedCaseInsensitiveContains("warning") }
     public var isTornadoWatch: Bool { isTornado && event.localizedCaseInsensitiveContains("watch") }
 
+    public var isFlood: Bool { event.localizedCaseInsensitiveContains("flood") }
+    public var isFlashFlood: Bool { event.localizedCaseInsensitiveContains("flash flood") }
+    /// Flood watches, warnings and emergencies are worth a notification; advisories/statements are banner-only.
+    public var isFloodNotifiable: Bool {
+        isFlood && ["warning", "watch", "emergency"].contains { event.localizedCaseInsensitiveContains($0) }
+    }
+
+    public var floodAdvice: String {
+        let isWatch = event.localizedCaseInsensitiveContains("watch")
+        if isFlashFlood && !isWatch { return "Move to higher ground now. Never drive through flooded roads — turn around, don't drown." }
+        if isWatch { return "Flooding is possible. Avoid low-lying areas and be ready to move to higher ground." }
+        return "Flooding is occurring or imminent. Avoid flooded roads and low-lying areas."
+    }
+
     /// Notification wording for tornado alerts.
     public var tornadoAdvice: String {
         if isTornadoWarning { return "Take shelter now — go to the lowest floor, an interior room away from windows." }

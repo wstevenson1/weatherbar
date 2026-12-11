@@ -348,3 +348,24 @@ final class TornadoAlertTests: XCTestCase {
         XCTAssertTrue(alert("Tornado Watch").tornadoAdvice.contains("favorable"))
     }
 }
+
+
+final class FloodAlertTests: XCTestCase {
+    func a(_ e: String) -> SevereAlert { SevereAlert(id: "x", event: e, headline: "h", severity: .moderate, expires: nil) }
+    func testNotifiable() {
+        for e in ["Flood Warning", "Flood Watch", "Flash Flood Warning", "Flash Flood Watch",
+                  "Coastal Flood Warning", "Flash Flood Emergency"] {
+            XCTAssertTrue(a(e).isFloodNotifiable, e)
+        }
+        for e in ["Flood Advisory", "Flood Statement", "Tornado Warning", "Winter Storm Warning"] {
+            XCTAssertFalse(a(e).isFloodNotifiable, e)
+        }
+    }
+    func testAdvice() {
+        XCTAssertTrue(a("Flash Flood Warning").floodAdvice.contains("turn around, don't drown"))
+        XCTAssertTrue(a("Flash Flood Emergency").floodAdvice.hasPrefix("Move to higher ground now"))
+        XCTAssertTrue(a("Flood Watch").floodAdvice.contains("possible"))
+        XCTAssertTrue(a("Flash Flood Watch").floodAdvice.contains("possible"))   // a watch is never "now"
+        XCTAssertTrue(a("Flood Warning").floodAdvice.contains("imminent"))
+    }
+}
