@@ -107,3 +107,36 @@ final class LiveTests: XCTestCase {
         XCTAssertFalse(locs.isEmpty)
     }
 }
+
+
+final class RainAlertTests: XCTestCase {
+    func snapshot(probs: [Double], codes: [Int]? = nil, start: Date) -> WeatherSnapshot {
+        let hours = probs.enumerated().map { i, p in
+            HourPoint(time: start.addingTimeInterval(Double(i) * 3600), temperature: 50, feelsLike: 50,
+                      precipProbability: p, weatherCode: codes?[i] ?? 3, isDay: true)
+        }
+        let cur = CurrentConditions(temperature: 50, feelsLike: 50, humidity: 50, windSpeed: 5, windGust: 8,
+                                    windDirection: 0, weatherCode: 3, isDay: true, precipitation: 0)
+        return WeatherSnapshot(current: cur, hours: hours, days: [], units: .imperial,
+                               timeZone: TimeZone(secondsFromGMT: 0)!, fetchedAt: start)
+    }
+    let t0 = Date(timeIntervalSince1970: 1_799_996_400)
+
+    func testNoAlertWhenDry() {
+        XCTAssertNil(snapshot(probs: [0, 10, 20, 30, 80], start: t0).rainAlert(now: t0, threshold: 40))
+    }
+    func testAlertWithinLookahead() {
+        let a = snapshot(probs: [0, 10, 70, 30], start: t0).rainAlert(now: t0, threshold: 40)
+        XCTAssertEqual(a?.probability, 70)
+        XCTAssertEqual(a?.startsNow, false)
+        XCTAssertEqual(a?.start, t0.addingTimeInterval(7200))
+    }
+    func testAlertBeyondLookaheadIgnored() {
+        XCTAssertNil(snapshot(probs: [0, 0, 0, 0, 90], start: t0).rainAlert(now: t0, threshold: 40))
+    }
+    func testStartsNowAndSnow() {
+        let a = snapshot(probs: [60, 0], codes: [73, 0], start: t0).rainAlert(now: t0.addingTimeInterval(600), threshold: 40)
+        XCTAssertEqual(a?.startsNow, true); XCTAssertEqual(a?.isSnow, true)
+        XCTAssertTrue(a!.body(timeZone: TimeZone(secondsFromGMT: 0)!).contains("now"))
+    }
+}

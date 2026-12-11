@@ -265,6 +265,7 @@ struct SettingsPane: View {
                 Text("15 minutes").tag(15); Text("30 minutes").tag(30); Text("60 minutes").tag(60)
             }
             Toggle("Show temperature in menu bar", isOn: Binding(get: { store.showMenuBarTemp }, set: { store.showMenuBarTemp = $0 }))
+            Toggle("Rain alerts (notify when rain is likely soon)", isOn: Binding(get: { store.rainAlerts }, set: { store.rainAlerts = $0 }))
             Toggle("Launch at login", isOn: Binding(get: { store.launchAtLogin }, set: { store.launchAtLogin = $0 }))
             DressThresholdsSection()
             Section("Saved locations") {

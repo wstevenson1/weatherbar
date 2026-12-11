@@ -12,7 +12,7 @@ Answers two questions at a glance: **"What's the weather today?"** and **"How do
 6. Free data source, no API key.
 
 ## Non-goals (v1)
-Alerts/notifications, radar maps, Wi-Fi/CoreLocation auto-location, widgets, App Store distribution, animated Carrot-style scenery.
+Government severe-weather alerts, radar maps, Wi-Fi/CoreLocation auto-location, widgets, App Store distribution, animated Carrot-style scenery.
 
 ## Data sources
 - **Open-Meteo Forecast API** (`api.open-meteo.com/v1/forecast`) — free, keyless. Current, hourly, daily.
@@ -57,3 +57,6 @@ All thresholds are user-editable in Settings (steppers shown in the chosen units
 
 ## Acceptance
 - `swift build` and `swift test` pass; app launches, shows live data for a searched city and ZIP, advice matches table above for fixture inputs, relaunch restores state.
+
+## Rain alerts
+Opt-in toggle in Settings. After each refresh, if any of the next 3 hours has precipitation chance ≥ the "take an umbrella" threshold, a notification is posted (max one per 6 hours).

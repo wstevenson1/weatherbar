@@ -9,4 +9,4 @@
 | M5 | Package & ship | `scripts/bundle.sh` makes a runnable .app; README; committed | ✅ |
 
 ## Later (post-v1)
-Severe-weather alerts/notifications, CoreLocation current location, richer Carrot-style scenery, Developer ID signing/notarization.
+Severe-weather (government) alerts, CoreLocation current location, richer Carrot-style scenery, Developer ID signing/notarization.

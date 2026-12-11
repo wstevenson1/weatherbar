@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import ServiceManagement
+import UserNotifications
 import WeatherCore
 
 @MainActor
@@ -19,6 +20,7 @@ final class WeatherStore: ObservableObject {
 
     @AppStorage("units") var unitsRaw = Units.imperial.rawValue { didSet { objectWillChange.send(); Task { await refresh() } } }
     @AppStorage("refreshMinutes") var refreshMinutes = 30 { didSet { objectWillChange.send(); scheduleTimer() } }
+    @AppStorage("rainAlerts") var rainAlerts = false { didSet { objectWillChange.send(); if rainAlerts { requestNotificationAccess() } } }
     @AppStorage("showMenuBarTemp") var showMenuBarTemp = true { didSet { objectWillChange.send() } }
 
     var units: Units { Units(rawValue: unitsRaw) ?? .imperial }
@@ -73,10 +75,36 @@ final class WeatherStore: ObservableObject {
             // Ignore if the user switched location mid-flight.
             guard loc.id == selected?.id else { return }
             snapshot = s; errorMessage = nil
+            maybeNotifyRain(s, location: loc)
         } catch {
             errorMessage = (error as? URLError)?.code == .notConnectedToInternet
                 ? "Offline" : error.localizedDescription
         }
+    }
+
+    // MARK: Rain alerts
+
+    private static let renotifyInterval: TimeInterval = 6 * 3600
+
+    private func requestNotificationAccess() {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { [weak self] granted, _ in
+            if !granted { Task { @MainActor in self?.rainAlerts = false } }
+        }
+    }
+
+    private func maybeNotifyRain(_ s: WeatherSnapshot, location: Location) {
+        guard rainAlerts,
+              let alert = s.rainAlert(threshold: advisor.umbrellaYes) else { return }
+        let key = "lastRainAlert"
+        if let last = UserDefaults.standard.object(forKey: key) as? Date,
+           Date().timeIntervalSince(last) < Self.renotifyInterval { return }
+        UserDefaults.standard.set(Date(), forKey: key)
+        let content = UNMutableNotificationContent()
+        content.title = "\(alert.title) in \(location.name)"
+        content.body = alert.body(timeZone: s.timeZone)
+        content.sound = .default
+        UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: "rain-alert", content: content, trigger: nil))
     }
 
     func select(_ loc: Location) {
