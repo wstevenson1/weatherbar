@@ -6,6 +6,11 @@ public enum Units: String, CaseIterable, Codable, Sendable {
     public var speedUnit: String { self == .imperial ? "mph" : "km/h" }
     var apiTemp: String { self == .imperial ? "fahrenheit" : "celsius" }
     var apiWind: String { self == .imperial ? "mph" : "kmh" }
+    /// Convert a temperature expressed in `self` units to `other` units.
+    public func convert(_ t: Double, to other: Units) -> Double {
+        if self == other { return t }
+        return self == .imperial ? (t - 32) * 5 / 9 : t * 9 / 5 + 32
+    }
     public func toFahrenheit(_ t: Double) -> Double { self == .imperial ? t : t * 9 / 5 + 32 }
     public func toMph(_ s: Double) -> Double { self == .imperial ? s : s / 1.609344 }
 }

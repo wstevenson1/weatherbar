@@ -23,6 +23,8 @@ final class WeatherStore: ObservableObject {
     @AppStorage("refreshMinutes") var refreshMinutes = 30 { didSet { objectWillChange.send(); scheduleTimer() } }
     @AppStorage("rainAlerts") var rainAlerts = false { didSet { objectWillChange.send(); if rainAlerts { requestNotificationAccess() } } }
     @AppStorage("severeAlerts") var severeAlerts = false { didSet { objectWillChange.send(); if severeAlerts { requestNotificationAccess() } } }
+    /// "app" follows the main units; "imperial" / "metric" force °F / °C in the menu bar only.
+    @AppStorage("menuBarUnit") var menuBarUnitRaw = "app" { didSet { objectWillChange.send() } }
     @AppStorage("showMenuBarTemp") var showMenuBarTemp = true { didSet { objectWillChange.send() } }
 
     var units: Units { Units(rawValue: unitsRaw) ?? .imperial }
@@ -208,6 +210,10 @@ final class WeatherStore: ObservableObject {
 
     var menuBarTitle: String {
         guard showMenuBarTemp, let s = snapshot else { return "" }
-        return "\(Int(s.current.temperature.rounded()))°"
+        let target = Units(rawValue: menuBarUnitRaw) ?? units
+        let t = s.units.convert(s.current.temperature, to: target)
+        // Add the letter only when it differs from the unit used elsewhere, so it isn't ambiguous.
+        let suffix = target == s.units ? "" : (target == .imperial ? "F" : "C")
+        return "\(Int(t.rounded()))°\(suffix)"
     }
 }

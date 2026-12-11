@@ -35,3 +35,4 @@ Legend: [ ] todo, [x] done. Milestone refs in MILESTONES.md.
 - [x] T20 Rain alert notification (opt-in; fires when rain chance ≥ umbrella threshold within 3h; at most once per 6h)
 - [x] T21 Severe weather alerts (US NWS): banner in popover + opt-in notification for Severe/Extreme, once per alert
 - [x] T22 "Send test notification" button in Settings
+- [x] T23 Menu bar unit setting (same as app / °F / °C), letter shown when it differs

@@ -265,6 +265,9 @@ struct SettingsPane: View {
             Picker("Refresh every", selection: Binding(get: { store.refreshMinutes }, set: { store.refreshMinutes = $0 })) {
                 Text("15 minutes").tag(15); Text("30 minutes").tag(30); Text("60 minutes").tag(60)
             }
+            Picker("Menu bar unit", selection: Binding(get: { store.menuBarUnitRaw }, set: { store.menuBarUnitRaw = $0 })) {
+                Text("Same as app").tag("app"); Text("°F").tag(Units.imperial.rawValue); Text("°C").tag(Units.metric.rawValue)
+            }.disabled(!store.showMenuBarTemp)
             Toggle("Show temperature in menu bar", isOn: Binding(get: { store.showMenuBarTemp }, set: { store.showMenuBarTemp = $0 }))
             Toggle("Rain alerts (notify when rain is likely soon)", isOn: Binding(get: { store.rainAlerts }, set: { store.rainAlerts = $0 }))
             Toggle("Severe weather alerts (US only)", isOn: Binding(get: { store.severeAlerts }, set: { store.severeAlerts = $0 }))

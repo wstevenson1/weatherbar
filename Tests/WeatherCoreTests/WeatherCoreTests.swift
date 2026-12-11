@@ -83,6 +83,11 @@ final class ParsingTests: XCTestCase {
         // advice only has 2 waking hours -> uses them; rain 50% -> umbrella
         XCTAssertEqual(s.advice(now: now).umbrella, .yes)
     }
+    func testConvert() {
+        XCTAssertEqual(Units.imperial.convert(32, to: .metric), 0, accuracy: 0.001)
+        XCTAssertEqual(Units.metric.convert(100, to: .imperial), 212, accuracy: 0.001)
+        XCTAssertEqual(Units.imperial.convert(70, to: .imperial), 70)
+    }
     func testMetricConversion() {
         XCTAssertEqual(Units.metric.toFahrenheit(0), 32, accuracy: 0.001)
         XCTAssertEqual(Units.metric.toMph(1.609344), 1, accuracy: 0.001)
