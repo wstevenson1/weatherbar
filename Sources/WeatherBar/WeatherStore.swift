@@ -111,6 +111,29 @@ final class WeatherStore: ObservableObject {
             UNNotificationRequest(identifier: "rain-alert", content: content, trigger: nil))
     }
 
+    /// Posts a sample notification; asks for permission first if needed. Returns a status message.
+    func sendTestNotification() async -> String {
+        let center = UNUserNotificationCenter.current()
+        var settings = await center.notificationSettings()
+        if settings.authorizationStatus == .notDetermined {
+            _ = try? await center.requestAuthorization(options: [.alert, .sound])
+            settings = await center.notificationSettings()
+        }
+        guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else {
+            return "Notifications are blocked — enable WeatherBar in System Settings › Notifications."
+        }
+        let content = UNMutableNotificationContent()
+        content.title = "WeatherBar test"
+        content.body = snapshot.map { "Alerts are working. \(advice(for: $0).umbrellaText)." } ?? "Alerts are working."
+        content.sound = .default
+        do {
+            try await center.add(UNNotificationRequest(identifier: "test-\(UUID())", content: content, trigger: nil))
+            return "Sent — check Notification Center."
+        } catch { return "Couldn't send: \(error.localizedDescription)" }
+    }
+
+    private func advice(for s: WeatherSnapshot) -> DressAdvice { s.advice(advisor: advisor) }
+
     // MARK: Severe weather alerts (US, NWS)
 
     private func refreshAlerts(for loc: Location) async {

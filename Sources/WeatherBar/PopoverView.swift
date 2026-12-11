@@ -268,6 +268,7 @@ struct SettingsPane: View {
             Toggle("Show temperature in menu bar", isOn: Binding(get: { store.showMenuBarTemp }, set: { store.showMenuBarTemp = $0 }))
             Toggle("Rain alerts (notify when rain is likely soon)", isOn: Binding(get: { store.rainAlerts }, set: { store.rainAlerts = $0 }))
             Toggle("Severe weather alerts (US only)", isOn: Binding(get: { store.severeAlerts }, set: { store.severeAlerts = $0 }))
+            TestNotificationRow()
             Toggle("Launch at login", isOn: Binding(get: { store.launchAtLogin }, set: { store.launchAtLogin = $0 }))
             DressThresholdsSection()
             Section("Saved locations") {
@@ -438,6 +439,26 @@ struct AlertsBanner: View {
             .foregroundStyle(.white)
             .padding(10).frame(maxWidth: .infinity, alignment: .leading)
             .background((alerts.first?.severity ?? .unknown) >= .severe ? Color(red: 0.78, green: 0.15, blue: 0.15) : Color(red: 0.80, green: 0.50, blue: 0.10))
+        }
+    }
+}
+
+
+struct TestNotificationRow: View {
+    @EnvironmentObject var store: WeatherStore
+    @State private var status: String?
+    @State private var sending = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Button("Send test notification") {
+                    sending = true
+                    Task { status = await store.sendTestNotification(); sending = false }
+                }.disabled(sending)
+                if sending { ProgressView().controlSize(.small) }
+            }
+            if let status { Text(status).font(.caption).foregroundStyle(.secondary) }
         }
     }
 }
