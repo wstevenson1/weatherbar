@@ -140,3 +140,28 @@ final class RainAlertTests: XCTestCase {
         XCTAssertTrue(a!.body(timeZone: TimeZone(secondsFromGMT: 0)!).contains("now"))
     }
 }
+
+
+final class SevereAlertTests: XCTestCase {
+    func testParseSortsFiltersExpired() throws {
+        let json = """
+        {"features":[
+         {"id":"a1","properties":{"event":"Flood Watch","headline":"Flood Watch until 6PM","severity":"Moderate","expires":"2030-01-01T00:00:00-06:00"}},
+         {"id":"a2","properties":{"event":"Tornado Warning","headline":"Tornado Warning for St. Louis","severity":"Extreme","ends":"2030-01-01T00:00:00-06:00"}},
+         {"id":"a3","properties":{"event":"Old","headline":"Expired","severity":"Severe","expires":"2001-01-01T00:00:00-06:00"}}
+        ]}
+        """
+        let a = try SevereAlertClient.parse(Data(json.utf8))
+        XCTAssertEqual(a.map(\.id), ["a2", "a1"])
+        XCTAssertEqual(a[0].severity, .extreme)
+        XCTAssertTrue(a[0].severity >= .severe)
+        XCTAssertEqual(try SevereAlertClient.parse(Data(#"{"features":[]}"#.utf8)).count, 0)
+    }
+    func testLiveNWS() async throws {
+        let l = Location(name: "St. Louis", latitude: 38.627, longitude: -90.199)
+        do { _ = try await SevereAlertClient().fetch(for: l) } catch { throw XCTSkip("offline/NWS: \(error)") }
+        // Outside the US returns no alerts rather than an error.
+        let paris = try await SevereAlertClient().fetch(for: Location(name: "Paris", latitude: 48.85, longitude: 2.35))
+        XCTAssertTrue(paris.isEmpty)
+    }
+}

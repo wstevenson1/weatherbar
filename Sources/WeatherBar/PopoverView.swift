@@ -32,6 +32,7 @@ struct WeatherPane: View {
         ScrollView {
             if let s = store.snapshot {
                 VStack(alignment: .leading, spacing: 0) {
+                    AlertsBanner(alerts: store.alerts)
                     HeaderView(snap: s)
                     Rectangle().fill(Theme.mint).frame(height: 4)
                     VStack(alignment: .leading, spacing: 16) {
@@ -266,6 +267,7 @@ struct SettingsPane: View {
             }
             Toggle("Show temperature in menu bar", isOn: Binding(get: { store.showMenuBarTemp }, set: { store.showMenuBarTemp = $0 }))
             Toggle("Rain alerts (notify when rain is likely soon)", isOn: Binding(get: { store.rainAlerts }, set: { store.rainAlerts = $0 }))
+            Toggle("Severe weather alerts (US only)", isOn: Binding(get: { store.severeAlerts }, set: { store.severeAlerts = $0 }))
             Toggle("Launch at login", isOn: Binding(get: { store.launchAtLogin }, set: { store.launchAtLogin = $0 }))
             DressThresholdsSection()
             Section("Saved locations") {
@@ -413,5 +415,29 @@ struct DressThresholdsSection: View {
         }
         Button("Reset dress settings to defaults") { store.advisor = DressAdvisor() }
             .disabled(store.advisor == DressAdvisor())
+    }
+}
+
+
+struct AlertsBanner: View {
+    let alerts: [SevereAlert]
+    var body: some View {
+        if !alerts.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(alerts.prefix(3)) { a in
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(a.event).font(.system(size: 13, weight: .bold))
+                            Text(a.headline).font(.caption).lineLimit(2).opacity(0.9)
+                        }
+                    }
+                }
+                if alerts.count > 3 { Text("+\(alerts.count - 3) more").font(.caption) }
+            }
+            .foregroundStyle(.white)
+            .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+            .background((alerts.first?.severity ?? .unknown) >= .severe ? Color(red: 0.78, green: 0.15, blue: 0.15) : Color(red: 0.80, green: 0.50, blue: 0.10))
+        }
     }
 }

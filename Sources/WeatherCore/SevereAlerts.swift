@@ -1,0 +1,74 @@
+import Foundation
+
+public enum AlertSeverity: Int, Sendable, Comparable, Codable {
+    case unknown, minor, moderate, severe, extreme
+    public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
+    init(_ s: String?) {
+        switch s?.lowercased() {
+        case "extreme": self = .extreme
+        case "severe": self = .severe
+        case "moderate": self = .moderate
+        case "minor": self = .minor
+        default: self = .unknown
+        }
+    }
+}
+
+public struct SevereAlert: Sendable, Equatable, Identifiable {
+    public var id: String
+    public var event: String
+    public var headline: String
+    public var severity: AlertSeverity
+    public var expires: Date?
+}
+
+struct NWSResponse: Decodable {
+    struct Feature: Decodable {
+        struct Props: Decodable {
+            let event: String?
+            let headline: String?
+            let severity: String?
+            let expires: String?
+            let ends: String?
+        }
+        let id: String?
+        let properties: Props
+    }
+    let features: [Feature]
+}
+
+/// US National Weather Service active alerts (free, no key; US locations only).
+public struct SevereAlertClient: Sendable {
+    public var session: URLSession
+    public init(session: URLSession = .shared) { self.session = session }
+
+    public func fetch(for loc: Location) async throws -> [SevereAlert] {
+        var c = URLComponents(string: "https://api.weather.gov/alerts/active")!
+        c.queryItems = [.init(name: "point", value: String(format: "%.4f,%.4f", loc.latitude, loc.longitude))]
+        var req = URLRequest(url: c.url!)
+        // NWS asks for an identifying User-Agent.
+        req.setValue("WeatherBar (github.com/wstevenson1/weatherbar)", forHTTPHeaderField: "User-Agent")
+        req.setValue("application/geo+json", forHTTPHeaderField: "Accept")
+        let (data, resp) = try await session.data(for: req)
+        if let h = resp as? HTTPURLResponse {
+            // 400/404: location outside NWS coverage (non-US) → no alerts.
+            if h.statusCode == 400 || h.statusCode == 404 { return [] }
+            if h.statusCode != 200 { throw WeatherError.badResponse(h.statusCode) }
+        }
+        return try Self.parse(data)
+    }
+
+    public static func parse(_ data: Data, now: Date = Date()) throws -> [SevereAlert] {
+        guard let r = try? JSONDecoder().decode(NWSResponse.self, from: data) else { throw WeatherError.decoding }
+        let iso = ISO8601DateFormatter()
+        let alerts: [SevereAlert] = r.features.compactMap { f in
+            guard let event = f.properties.event else { return nil }
+            let exp = (f.properties.ends ?? f.properties.expires).flatMap { iso.date(from: $0) }
+            if let exp, exp < now { return nil }
+            return SevereAlert(id: f.id ?? event, event: event,
+                               headline: f.properties.headline ?? event,
+                               severity: AlertSeverity(f.properties.severity), expires: exp)
+        }
+        return alerts.sorted { $0.severity > $1.severity }
+    }
+}

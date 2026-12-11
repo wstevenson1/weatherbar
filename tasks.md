@@ -33,3 +33,4 @@ Legend: [ ] todo, [x] done. Milestone refs in MILESTONES.md.
 - [x] T18 Dark, color-coded popover; slightly lighter palette
 - [x] T19 Editable dress thresholds in Settings (+ Codable/persistence tests)
 - [x] T20 Rain alert notification (opt-in; fires when rain chance ≥ umbrella threshold within 3h; at most once per 6h)
+- [x] T21 Severe weather alerts (US NWS): banner in popover + opt-in notification for Severe/Extreme, once per alert

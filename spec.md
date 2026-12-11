@@ -60,3 +60,6 @@ All thresholds are user-editable in Settings (steppers shown in the chosen units
 
 ## Rain alerts
 Opt-in toggle in Settings. After each refresh, if any of the next 3 hours has precipitation chance ≥ the "take an umbrella" threshold, a notification is posted (max one per 6 hours).
+
+## Severe weather alerts
+US only, via api.weather.gov (free, no key). Active alerts for the selected location show as a banner in the popover. With the opt-in toggle on, a notification is posted once per new Severe/Extreme alert. Non-US locations return no alerts.

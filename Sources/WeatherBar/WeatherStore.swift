@@ -12,6 +12,7 @@ final class WeatherStore: ObservableObject {
     @Published var isLoading = false
     @Published var errorMessage: String?
 
+    @Published var alerts: [SevereAlert] = []
     @Published var advisor = DressAdvisor() { didSet { persistAdvisor() } }
 
     @Published var searchResults: [Location] = []
@@ -21,6 +22,7 @@ final class WeatherStore: ObservableObject {
     @AppStorage("units") var unitsRaw = Units.imperial.rawValue { didSet { objectWillChange.send(); Task { await refresh() } } }
     @AppStorage("refreshMinutes") var refreshMinutes = 30 { didSet { objectWillChange.send(); scheduleTimer() } }
     @AppStorage("rainAlerts") var rainAlerts = false { didSet { objectWillChange.send(); if rainAlerts { requestNotificationAccess() } } }
+    @AppStorage("severeAlerts") var severeAlerts = false { didSet { objectWillChange.send(); if severeAlerts { requestNotificationAccess() } } }
     @AppStorage("showMenuBarTemp") var showMenuBarTemp = true { didSet { objectWillChange.send() } }
 
     var units: Units { Units(rawValue: unitsRaw) ?? .imperial }
@@ -28,6 +30,7 @@ final class WeatherStore: ObservableObject {
 
     private let client = OpenMeteoClient()
     private let geocoder = Geocoder()
+    private let alertClient = SevereAlertClient()
     private var timer: Timer?
     private var wakeObserver: NSObjectProtocol?
 
@@ -76,6 +79,7 @@ final class WeatherStore: ObservableObject {
             guard loc.id == selected?.id else { return }
             snapshot = s; errorMessage = nil
             maybeNotifyRain(s, location: loc)
+            await refreshAlerts(for: loc)
         } catch {
             errorMessage = (error as? URLError)?.code == .notConnectedToInternet
                 ? "Offline" : error.localizedDescription
@@ -88,7 +92,7 @@ final class WeatherStore: ObservableObject {
 
     private func requestNotificationAccess() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { [weak self] granted, _ in
-            if !granted { Task { @MainActor in self?.rainAlerts = false } }
+            if !granted { Task { @MainActor in self?.rainAlerts = false; self?.severeAlerts = false } }
         }
     }
 
@@ -107,8 +111,29 @@ final class WeatherStore: ObservableObject {
             UNNotificationRequest(identifier: "rain-alert", content: content, trigger: nil))
     }
 
+    // MARK: Severe weather alerts (US, NWS)
+
+    private func refreshAlerts(for loc: Location) async {
+        // Failures keep the previous alerts; the forecast itself already succeeded.
+        guard let fetched = try? await alertClient.fetch(for: loc), loc.id == selected?.id else { return }
+        alerts = fetched
+        guard severeAlerts else { return }
+        let key = "notifiedAlertIDs"
+        let seen = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
+        for a in fetched where a.severity >= .severe && !seen.contains(a.id) {
+            let content = UNMutableNotificationContent()
+            content.title = "⚠️ \(a.event) — \(loc.name)"
+            content.body = a.headline
+            content.sound = .default
+            try? await UNUserNotificationCenter.current().add(
+                UNNotificationRequest(identifier: a.id, content: content, trigger: nil))
+        }
+        // Remember only currently active alerts so expired ones are forgotten.
+        UserDefaults.standard.set(fetched.map(\.id), forKey: key)
+    }
+
     func select(_ loc: Location) {
-        selectedID = loc.id; snapshot = nil; persist()
+        selectedID = loc.id; snapshot = nil; alerts = []; persist()
         Task { await refresh() }
     }
 
